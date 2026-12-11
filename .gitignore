@@ -2,6 +2,7 @@
 __pycache__/
 .pytest_cache/
 .vercel/
+.fastapicloud/
 *.pyc
 admin-run.log
 admin-run.err
