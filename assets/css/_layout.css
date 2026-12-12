@@ -571,6 +571,38 @@
   align-items: center;
 }
 
+.deal-edit-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.deal-action-button {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.deal-action-spinner {
+  display: none !important;
+}
+
+.deal-action-button.htmx-request .deal-action-spinner {
+  display: inline-block !important;
+}
+
+@media (max-width: 359.98px) {
+  .deal-edit-actions {
+    gap: 0.5rem;
+  }
+
+  .deal-action-button {
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+  }
+}
+
 .admin-search-form {
   display: flex;
   flex-wrap: wrap;

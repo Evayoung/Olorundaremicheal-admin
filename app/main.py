@@ -39,9 +39,9 @@ def _require_admin_login(req, session):
     return Redirect(f"/login?next_path={quote(next_path, safe='/?=&')}")
 
 
-JS_VERSION = "20261204a"
+JS_VERSION = "20261212a"
 
-_ADMIN_SERVICE_WORKER = f'''const CACHE_NAME = "neo-admin-static-v6";
+_ADMIN_SERVICE_WORKER = f'''const CACHE_NAME = "neo-admin-static-v7";
 const OFFLINE_URL = "/offline";
 const STATIC_URLS = [
   "/assets/css/custom.css",
@@ -209,7 +209,7 @@ app.hdrs = app.hdrs + [
         rel="stylesheet",
         href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500;600&display=swap",
     ),
-    Link(rel="stylesheet", href="/assets/css/custom.css?v=20261203c"),
+    Link(rel="stylesheet", href="/assets/css/custom.css?v=20261212a"),
     # JS modules — loaded in dependency order before the orchestrator
     Script(src=f"/assets/js/modules/utilities.js?v={JS_VERSION}", defer=True),
     Script(src=f"/assets/js/modules/line_items.js?v={JS_VERSION}", defer=True),

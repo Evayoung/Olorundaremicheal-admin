@@ -1,21 +1,4 @@
-/* deal_sections.js — Section editor with modal CRUD, reorder, and auto-save */
-
-let _autoSaveDealTimer = null;
-
-function _autoSaveDeal() {
-  // Debounce: batch rapid changes (reorder, edit) into a single save
-  if (_autoSaveDealTimer) clearTimeout(_autoSaveDealTimer);
-  _autoSaveDealTimer = setTimeout(function () {
-    const dealForm =
-      document.querySelector('[data-deal-form]') ||
-      document.querySelector('.admin-settings-form[hx-post="/deals/save"]') ||
-      document.querySelector('.admin-settings-form[hx\\:post="/deals/save"]') ||
-      document.querySelector(".admin-settings-form");
-    if (dealForm && window.htmx) {
-      htmx.trigger(dealForm, "submit");
-    }
-  }, 500);
-}
+/* deal_sections.js — Section editor; changes remain in the deal form until Save Changes */
 
 function initDealSections() {
   const container =
@@ -41,9 +24,12 @@ function initDealSections() {
     document.getElementById("deal-section-content-input");
   const modalTitle =
     document.querySelector("[data-deal-section-modal-title]") ||
-    document.getElementById("deal-section-modal-title");
+    document.getElementById("deal-section-modal-title") ||
+    modal?.querySelector(".modal-title");
 
   if (!container || !hiddenInput) return;
+  if (container.dataset.dealSectionsInitialized === "true") return;
+  container.dataset.dealSectionsInitialized = "true";
 
   let sections = [];
   let editingIndex = -1;
@@ -105,7 +91,6 @@ function initDealSections() {
           sections[idx - 1] = sections[idx];
           sections[idx] = tmp;
           serialize();
-          _autoSaveDeal();
         }
       });
     });
@@ -117,7 +102,6 @@ function initDealSections() {
           sections[idx + 1] = sections[idx];
           sections[idx] = tmp;
           serialize();
-          _autoSaveDeal();
         }
       });
     });
@@ -135,7 +119,6 @@ function initDealSections() {
           function () {
             sections.splice(idx, 1);
             serialize();
-            _autoSaveDeal();
           },
           null,
           { title: "Delete Section", confirmText: "Delete", variant: "danger" }
@@ -176,63 +159,8 @@ function initDealSections() {
         sections.push({ title: title, content: content });
       }
       serialize();
-
-      // Disable save button and show spinner
-      saveBtn.disabled = true;
-      const originalHtml = saveBtn.innerHTML;
-      saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Saving...';
-
-      const dealForm =
-        hiddenInput.closest(".admin-settings-form") ||
-        document.querySelector('[data-deal-form]');
-      if (dealForm && window.htmx) {
-        const onHtmxRequest = function (evt) {
-          if (evt.detail.pathInfo.requestPath.indexOf("/deals/save") !== -1) {
-            dealForm.removeEventListener("htmx:afterRequest", onHtmxRequest);
-            if (evt.detail.successful) {
-              saveBtn.innerHTML = "\u2713 Saved!";
-              saveBtn.classList.remove("btn-primary", "admin-install-btn");
-              saveBtn.classList.add("btn-success");
-
-              setTimeout(function () {
-                if (window.bootstrap) {
-                  const bsModal = bootstrap.Modal.getInstance(modal);
-                  if (bsModal) bsModal.hide();
-                }
-                saveBtn.disabled = false;
-                saveBtn.innerHTML = originalHtml;
-                saveBtn.classList.remove("btn-success");
-                saveBtn.classList.add("btn-primary", "admin-install-btn");
-              }, 600);
-            } else {
-              saveBtn.disabled = false;
-              saveBtn.innerHTML = originalHtml;
-              // Show error toast instead of native alert
-              var toastContainer = document.getElementById("toast-container");
-              if (toastContainer) {
-                var toastEl = document.createElement("div");
-                toastEl.className = "toast align-items-center text-bg-danger border-0";
-                toastEl.setAttribute("role", "alert");
-                toastEl.innerHTML =
-                  '<div class="d-flex"><div class="toast-body">Failed to save section changes. Please try again.</div>' +
-                  '<button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div>';
-                toastContainer.appendChild(toastEl);
-                var bsToast = new bootstrap.Toast(toastEl, { delay: 5000 });
-                bsToast.show();
-                toastEl.addEventListener("hidden.bs.toast", function () { toastEl.remove(); });
-              } else {
-                console.error("Failed to save section changes to the database.");
-              }
-            }
-          }
-        };
-        dealForm.addEventListener("htmx:afterRequest", onHtmxRequest);
-        htmx.trigger(dealForm, "submit");
-      } else {
-        if (window.bootstrap) {
-          window.bootstrap.Modal.getInstance(modal).hide();
-        }
-        saveBtn.disabled = false;
+      if (window.bootstrap && modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modal).hide();
       }
     });
   }
@@ -246,4 +174,17 @@ function initDealSections() {
   });
 
   render();
+}
+
+if (!window.__dealSectionsSwapInit) {
+  window.__dealSectionsSwapInit = true;
+  document.addEventListener("htmx:afterSwap", function (event) {
+    const target = event.target;
+    if (
+      target?.matches?.("[data-deal-sections]") ||
+      target?.querySelector?.("[data-deal-sections]")
+    ) {
+      initDealSections();
+    }
+  });
 }
