@@ -1,10 +1,12 @@
-"""Internal AI drafting helper for client documents."""
+"""Internal AI drafting & structured copilot helper for deals, discovery, blog, and leads."""
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -14,7 +16,7 @@ from app.infrastructure.audit_repository import record_audit_event
 
 
 _DRAFT_LIMITS: dict[str, list[float]] = {}
-_MAX_DRAFTS_PER_WINDOW = 12
+_MAX_DRAFTS_PER_WINDOW = 20
 _DRAFT_WINDOW_SECONDS = 60 * 60
 
 
@@ -24,6 +26,7 @@ class AiDraftResult:
     tone: str
     message: str
     draft: str = ""
+    structured: dict[str, Any] | None = None
 
 
 def _check_limit(key: str) -> bool:
@@ -37,39 +40,42 @@ def _check_limit(key: str) -> bool:
     return True
 
 
-def _system_prompt() -> str:
-    return (
-        "You are an internal proposal assistant for a senior full-stack and AI systems portfolio admin. "
-        "Draft client-ready commercial text only. Be specific, calm, concise, and professional. "
-        "Do not invent legal guarantees, fake credentials, discounts, payment confirmations, or delivery dates. "
-        "Use the provided deal context. Return editable plain text with clear sections."
-    )
+def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
+    """Extract a JSON object from raw model output (tolerating markdown code fences)."""
+    text = (raw_text or "").strip()
+    if not text:
+        return None
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL | re.IGNORECASE)
+    if fenced:
+        text = fenced.group(1)
+    else:
+        start, end = text.find("{"), text.rfind("}")
+        if start != -1 and end > start:
+            text = text[start : end + 1]
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except (json.JSONDecodeError, TypeError):
+        return None
 
 
-def _user_prompt(*, draft_kind: str, context: dict[str, str]) -> str:
-    labels = {
-        "proposal": "Draft a proposal scope and delivery plan.",
-        "quote": "Draft a quotation summary with pricing assumptions and line-item framing.",
-        "invoice": "Draft invoice wording, payment terms, and a concise client note.",
-        "payment_terms": "Improve the payment terms and commercial boundaries.",
-        "scope": "Improve the scope and deliverables section.",
-    }
-    task = labels.get(draft_kind, labels["proposal"])
-    context_lines = "\n".join(f"{key}: {value}" for key, value in context.items() if value.strip())
-    return f"{task}\n\nDeal context:\n{context_lines}\n\nReturn the draft only."
-
-
-def generate_document_draft(*, draft_kind: str, context: dict[str, str], actor_email: str = "") -> AiDraftResult:
-    if draft_kind not in {"proposal", "quote", "invoice", "payment_terms", "scope"}:
-        return AiDraftResult(False, "warning", "Choose a valid AI draft type.")
-
+def _call_ai_completion(
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    actor_email: str = "",
+    audit_detail: str = "draft",
+    max_tokens: int = 1800,
+    temperature: float = 0.35,
+) -> AiDraftResult:
     provider = get_active_provider()
     if not provider or not provider.api_key:
         return AiDraftResult(False, "info", "No AI provider is configured. Add one in Settings > AI Provider Settings.")
 
-    # Fetch the raw API key (list masks it)
-    api_key = get_provider_api_key(provider.config_id) if provider.source == "supabase" else (
-        settings.groq_api_key if provider.config_id == "env_groq" else settings.openai_api_key or ""
+    api_key = (
+        get_provider_api_key(provider.config_id)
+        if provider.source == "supabase"
+        else (settings.groq_api_key if provider.config_id == "env_groq" else settings.openai_api_key or "")
     )
     if not api_key:
         return AiDraftResult(False, "info", f"API key for '{provider.label}' is not available. Check your provider configuration.")
@@ -81,11 +87,11 @@ def generate_document_draft(*, draft_kind: str, context: dict[str, str], actor_e
     payload = {
         "model": provider.model,
         "messages": [
-            {"role": "system", "content": _system_prompt()},
-            {"role": "user", "content": _user_prompt(draft_kind=draft_kind, context=context)},
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
         ],
-        "temperature": 0.35,
-        "max_completion_tokens": 1400,
+        "temperature": temperature,
+        "max_completion_tokens": max_tokens,
     }
     try:
         request = Request(
@@ -97,16 +103,16 @@ def generate_document_draft(*, draft_kind: str, context: dict[str, str], actor_e
                 "Content-Type": "application/json",
             },
         )
-        with urlopen(request, timeout=35) as response:
+        with urlopen(request, timeout=45) as response:
             raw = json.loads(response.read().decode("utf-8"))
         content = (((raw.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
         if not content:
-            return AiDraftResult(False, "warning", "AI returned an empty draft. Try again with more deal context.")
+            return AiDraftResult(False, "warning", "AI returned an empty draft. Try again with more context.")
         record_audit_event(
             action="ai_document_draft_generated",
             target_type="client_document",
             actor_email=actor_email,
-            detail=f"{draft_kind} via {provider.model} on {provider.label}",
+            detail=f"{audit_detail} via {provider.model} on {provider.label}",
         )
         return AiDraftResult(True, "success", "AI draft generated. Review and edit before saving or sending.", content)
     except HTTPError as exc:
@@ -116,3 +122,153 @@ def generate_document_draft(*, draft_kind: str, context: dict[str, str], actor_e
         return AiDraftResult(False, "danger", f"Could not generate the AI draft. {exc}")
 
 
+def _system_prompt() -> str:
+    return (
+        "You are an internal commercial & engineering copilot for a senior full-stack and AI systems architect. "
+        "Draft client-ready text only. Be specific, calm, concise, and professional. "
+        "Do not invent legal guarantees, fake credentials, discounts, payment confirmations, or delivery dates."
+    )
+
+
+def _user_prompt(*, draft_kind: str, context: dict[str, str]) -> str:
+    labels = {
+        "proposal": "Draft a proposal scope and delivery plan.",
+        "quote": "Draft a quotation summary with pricing assumptions and line-item framing.",
+        "invoice": "Draft invoice wording, payment terms, and a concise client note.",
+        "payment_terms": "Improve the payment terms and commercial boundaries.",
+        "scope": "Improve the scope and deliverables section.",
+        "discovery": "Draft a structured, non-technical client discovery questionnaire with purpose, greeting, sectioned questions, and closing note.",
+        "blog": "Draft a clear, engaging technical blog article in HTML with title, summary, and practical sections.",
+        "outreach": "Draft a short, specific, human outreach message tailored to the prospect's real online gaps.",
+    }
+    task = labels.get(draft_kind, labels["proposal"])
+    context_lines = "\n".join(f"{key}: {value}" for key, value in context.items() if str(value).strip())
+    return f"{task}\n\nContext:\n{context_lines}\n\nReturn the draft only."
+
+
+def generate_document_draft(*, draft_kind: str, context: dict[str, str], actor_email: str = "") -> AiDraftResult:
+    allowed = {"proposal", "quote", "invoice", "payment_terms", "scope", "discovery", "blog", "outreach"}
+    if draft_kind not in allowed:
+        return AiDraftResult(False, "warning", "Choose a valid AI draft type.")
+    max_tokens = 2800 if draft_kind in {"proposal", "blog", "discovery"} else 1400
+    return _call_ai_completion(
+        system_prompt=_system_prompt(),
+        user_prompt=_user_prompt(draft_kind=draft_kind, context=context),
+        actor_email=actor_email,
+        audit_detail=draft_kind,
+        max_tokens=max_tokens,
+    )
+
+
+def generate_discovery_draft(*, prompt_text: str, track: str = "general", actor_email: str = "") -> AiDraftResult:
+    """Generate a structured Discovery questionnaire JSON payload."""
+    sys_msg = (
+        f"{_system_prompt()} Output ONLY valid JSON matching this schema:\n"
+        '{"project_title": str, "purpose": str, "intro_note": str, "closing_note": str, '
+        '"questions": [{"id": str, "section": str, "label": str, '
+        '"type": "short_text|long_text|yes_no|single_choice|checkboxes", "required": bool, "help": str, "options": [str]}]}'
+    )
+    user_msg = (
+        f"Track: {track}\nClient/project brief:\n{prompt_text.strip()}\n\n"
+        "Create 8 to 14 clear, non-technical questions grouped into numbered sections (e.g. '1. About your business'). "
+        "At least 1 question must have required=true. Return ONLY JSON."
+    )
+    res = _call_ai_completion(
+        system_prompt=sys_msg,
+        user_prompt=user_msg,
+        actor_email=actor_email,
+        audit_detail="structured_discovery",
+        max_tokens=2800,
+    )
+    if not res.success:
+        return res
+    parsed = _extract_json_object(res.draft)
+    if not parsed or not isinstance(parsed.get("questions"), list):
+        return AiDraftResult(True, "info", "Generated text draft (structured JSON parse skipped).", res.draft, None)
+    return AiDraftResult(True, "success", "Structured discovery questionnaire ready.", res.draft, parsed)
+
+
+def generate_proposal_from_context(*, context: dict[str, str], actor_email: str = "") -> AiDraftResult:
+    """Generate a structured multi-section Proposal JSON payload (usable from Discovery or /ai-assistant)."""
+    sys_msg = (
+        f"{_system_prompt()} Output ONLY valid JSON matching this schema:\n"
+        '{"project_title": str, "document_title": str, "summary": str, '
+        '"sections": [{"order": int, "title": str, "content": str}], '
+        '"line_items": str, "payment_terms": str, "timeline_text": str, "amount_ngn": int}\n'
+        "In sections[].content use clean Markdown (headings, bullet lists, tables). "
+        "In line_items use one item per line: Title | Detail | Qty | Amount."
+    )
+    ctx = "\n".join(f"{k}: {v}" for k, v in context.items() if str(v or "").strip())
+    user_msg = f"Create a complete, client-ready technical and commercial proposal from:\n{ctx}\n\nReturn ONLY JSON."
+    res = _call_ai_completion(
+        system_prompt=sys_msg,
+        user_prompt=user_msg,
+        actor_email=actor_email,
+        audit_detail="structured_proposal",
+        max_tokens=3600,
+    )
+    if not res.success:
+        return res
+    parsed = _extract_json_object(res.draft)
+    if not parsed or not isinstance(parsed.get("sections"), list):
+        return AiDraftResult(True, "info", "Generated proposal text (review and copy below).", res.draft, None)
+    return AiDraftResult(True, "success", "Structured proposal draft ready.", res.draft, parsed)
+
+
+def generate_blog_draft(*, context_text: str, actor_email: str = "") -> AiDraftResult:
+    """Generate a structured Blog post JSON payload ready for the Blog editor."""
+    sys_msg = (
+        f"{_system_prompt()} Output ONLY valid JSON matching this schema:\n"
+        '{"title": str, "slug": str, "category": str, "summary": str, "tags": str, '
+        '"read_minutes": int, "content_html": str}\n'
+        "content_html must be clean semantic HTML (<p>, <h2>, <h3>, <ul>, <li>, <blockquote>, <pre><code>)."
+    )
+    user_msg = f"Write a practical, authoritative technical blog post based on:\n{context_text.strip()}\n\nReturn ONLY JSON."
+    res = _call_ai_completion(
+        system_prompt=sys_msg,
+        user_prompt=user_msg,
+        actor_email=actor_email,
+        audit_detail="structured_blog",
+        max_tokens=3200,
+    )
+    if not res.success:
+        return res
+    parsed = _extract_json_object(res.draft)
+    if not parsed or not parsed.get("title"):
+        return AiDraftResult(True, "info", "Generated blog text (review and copy below).", res.draft, None)
+    return AiDraftResult(True, "success", "Structured blog draft ready.", res.draft, parsed)
+
+
+def generate_lead_outreach(*, lead: dict[str, Any], channel: str = "whatsapp", actor_email: str = "") -> AiDraftResult:
+    """Generate a personalized WhatsApp or Email outreach message from a lead's signals."""
+    signals = lead.get("signals") or []
+    signal_lines = "\n".join(
+        f"- {s.get('label', s.get('type', 'Signal'))}: {s.get('evidence', '')}"
+        for s in signals
+        if isinstance(s, dict)
+    ) or "- No automated website signals recorded yet."
+    tone_note = (
+        "Write a short, friendly, direct WhatsApp message (max 90 words, no stiff 'Dear Sir/Madam', no spammy hype). "
+        "Mention one specific observation and offer a quick 1-minute walkthrough or prototype."
+        if channel == "whatsapp"
+        else "Write a concise, personalized cold email (Subject line on first line as 'Subject: ...', body max 130 words). "
+        "Reference their specific gap/opportunity and end with a low-friction question."
+    )
+    user_msg = (
+        f"Sender: {settings.owner_name} (Full-Stack & AI Systems Developer)\n"
+        f"Prospect: {lead.get('business_name') or lead.get('contact_name') or 'Prospect'}\n"
+        f"Location: {lead.get('location') or 'Remote'}\n"
+        f"Website: {lead.get('website') or 'None listed'}\n"
+        f"Category / Role: {lead.get('category') or ''}\n"
+        f"Notes: {lead.get('notes') or ''}\n"
+        f"Observed Signals:\n{signal_lines}\n\n"
+        f"{tone_note}"
+    )
+    return _call_ai_completion(
+        system_prompt=_system_prompt(),
+        user_prompt=user_msg,
+        actor_email=actor_email,
+        audit_detail=f"lead_outreach_{channel}",
+        max_tokens=600,
+        temperature=0.45,
+    )

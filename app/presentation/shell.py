@@ -23,6 +23,7 @@ NAV_REGISTRY = (
     {"label": "Services", "href": "/services", "icon": "briefcase-fill", "group": "Content", "bottom": False},
     {"label": "Pricing", "href": "/pricing", "icon": "tags", "group": "Content", "bottom": False},
     {"label": "Testimonials", "href": "/testimonials", "icon": "chat-quote", "group": "Content", "bottom": False},
+    {"label": "Lead Hunter", "href": "/leads", "icon": "bullseye", "group": "Business", "bottom": False},
     {"label": "Submissions", "href": "/submissions", "icon": "inbox", "group": "Business", "bottom": True},
     {"label": "Deals", "href": "/deals", "icon": "briefcase", "group": "Business", "bottom": True},
     {"label": "Project Feedback", "href": "/feedback", "icon": "star-half", "group": "Business", "bottom": False},

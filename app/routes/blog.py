@@ -47,6 +47,37 @@ def setup_blog_routes(app: Any) -> None:
             id="blog-category-select",
         )
 
+    @app.post("/blog/ai-draft")
+    def blog_ai_draft(session, ai_blog_prompt: str = "") -> Any:
+        import json as _json
+        from fasthtml.common import Div, Script
+        try:
+            from ..infrastructure.ai_draft_repository import generate_blog_draft
+        except ImportError:
+            from infrastructure.ai_draft_repository import generate_blog_draft
+
+        if not ai_blog_prompt.strip():
+            return Div("Enter a topic or rough notes first.", cls="alert alert-warning py-2 mb-0")
+        res = generate_blog_draft(context_text=ai_blog_prompt, actor_email=session.get("admin_login_email", ""))
+        if not res.success:
+            return Div(res.message, cls=f"alert alert-{res.tone} py-2 mb-0")
+        data = res.structured or {"content_html": f"<p>{res.draft}</p>"}
+        js = Script(f"""
+        (() => {{
+            const d = {_json.dumps(data)};
+            const setVal = (sel, v) => {{ const el = document.querySelector(sel); if (el && v !== undefined && v !== null) el.value = v; }};
+            setVal('[name="title"]', d.title);
+            setVal('[name="slug"]', d.slug);
+            setVal('[name="summary"]', d.summary);
+            setVal('[name="tags"]', d.tags);
+            setVal('[name="read_minutes"]', d.read_minutes);
+            setVal('#blog-content-html', d.content_html);
+            const ed = document.querySelector('[data-blog-content-editor]');
+            if (ed && d.content_html) ed.innerHTML = d.content_html;
+        }})();
+        """)
+        return Div(Div("AI draft populated into the editor below. Review and save when ready.", cls="alert alert-success py-2 mb-0"), js)
+
     @app.post("/blog/save")
     def blog_save(
         original_slug: str = "",

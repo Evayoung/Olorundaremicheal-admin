@@ -611,12 +611,32 @@ def blog_edit_page(*, slug: str = "", category: str = "all", search: str = "", n
             cls=[Fx.base, Fx.fade_in, "admin-surface-card h-100 p-3"],
         )
 
+    ai_draft_box = Form(
+        Div(
+            H4("✨ AI Draft Article", cls="admin-subsection-title mb-1"),
+            P("Describe a topic or project and let AI populate the title, slug, summary, tags, and body.", cls="admin-module-copy small mb-2"),
+            textarea_field("Topic or Notes", "ai_blog_prompt", "", rows=3, placeholder="e.g. How we built a multi-round discovery & PDF proposal workflow in FastHTML + Faststrap"),
+            Div(
+                loading_action_button("Generate Article Draft", endpoint="/blog/ai-draft", target="#blog-ai-result", button_cls="btn btn-sm admin-module-btn"),
+                cls="mt-2",
+            ),
+            Div(id="blog-ai-result", cls="mt-2"),
+            cls="admin-detail-block p-3 mb-4",
+        ),
+        action="/blog/ai-draft",
+        method="post",
+        hx_post="/blog/ai-draft",
+        hx_target="#blog-ai-result",
+        hx_swap="innerHTML",
+    )
+
     # Article Editor Form Panel (Right Column)
     form_panel = Card(
         Div(
             H3("Article Editor", cls="admin-subsection-title"),
             P("Update title, slug, summary, HTML content, tags, read-time, and publishing state.", cls="admin-module-copy mb-4"),
             A("Preview Public Page", href=f"{public_site_url(brand_profile()).rstrip('/')}/blog/{selected.slug}", target="_blank", rel="noreferrer", cls="btn admin-muted-btn mb-3") if selected and selected.published != "Draft" else "",
+            ai_draft_box,
             _editor_form(selected, category=category, search=search),
             _blog_category_create_modal(),
             _blog_draft_preview_modal(),

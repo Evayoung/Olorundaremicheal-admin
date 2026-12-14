@@ -1400,3 +1400,58 @@ def test_public_discovery_page_and_pdf_route(monkeypatch) -> None:
     assert r2_res.status_code == 200
     assert "Round 2" in r2_res.text
 
+
+def test_ai_copilot_structured_generators(monkeypatch) -> None:
+    from app.infrastructure import ai_draft_repository as ai_repo
+
+    def fake_call(*, system_prompt, user_prompt, actor_email="", audit_detail="", max_tokens=1800, temperature=0.35):
+        if audit_detail == "structured_discovery":
+            payload = '{"project_title": "Clinic Portal", "purpose": "Scope clinic app", "intro_note": "Hello", "closing_note": "Thanks", "questions": [{"id": "q1", "section": "1. Basics", "label": "What do you need?", "type": "long_text", "required": true, "help": "", "options": []}]}'
+            return ai_repo.AiDraftResult(True, "success", "ok", payload)
+        if audit_detail == "structured_blog":
+            payload = '{"title": "FastHTML Guide", "slug": "fasthtml-guide", "category": "Engineering", "summary": "Short summary", "tags": "python, fasthtml", "read_minutes": 4, "content_html": "<p>Hello world</p>"}'
+            return ai_repo.AiDraftResult(True, "success", "ok", payload)
+        if audit_detail == "structured_proposal":
+            payload = '{"project_title": "Clinic App", "document_title": "Clinic Proposal", "summary": "Scope", "sections": [{"order": 1, "title": "Overview", "content": "Details"}], "line_items": "Core | Build | 1 | 500000", "payment_terms": "50% upfront", "timeline_text": "4 weeks", "amount_ngn": 500000}'
+            return ai_repo.AiDraftResult(True, "success", "ok", payload)
+        return ai_repo.AiDraftResult(True, "success", "ok", "Hi there, noticed your site has no booking CTA.")
+
+    monkeypatch.setattr(ai_repo, "_call_ai_completion", fake_call)
+
+    disc = ai_repo.generate_discovery_draft(prompt_text="Clinic booking app")
+    assert disc.success and disc.structured and disc.structured["project_title"] == "Clinic Portal"
+
+    blog = ai_repo.generate_blog_draft(context_text="FastHTML guide")
+    assert blog.success and blog.structured and blog.structured["slug"] == "fasthtml-guide"
+
+    prop = ai_repo.generate_proposal_from_context(context={"project_title": "Clinic App"})
+    assert prop.success and prop.structured and prop.structured["amount_ngn"] == 500000
+
+    outreach = ai_repo.generate_lead_outreach(lead={"business_name": "Apex Clinic", "signals": [{"type": "NO_WEBSITE", "label": "No website", "evidence": "Missing"}]})
+    assert outreach.success and "booking" in outreach.draft
+
+
+def test_lead_signal_scoring_and_routes(monkeypatch) -> None:
+    from app.infrastructure import lead_hunt_service as lhs
+
+    score, signals = lhs.analyze_website_signals("", rating=4.1, review_count=85)
+    assert score >= 65
+    assert any(s["type"] == "NO_WEBSITE" for s in signals)
+
+    monkeypatch.setattr(lhs, "_fetch_json", lambda url, **kw: {
+        "jobs": [{"id": 101, "company_name": "Acme AI", "title": "FastAPI Contract Developer", "url": "https://remotive.com/101", "candidate_required_location": "Worldwide", "job_type": "contract", "salary": "$80/hr"}]
+    })
+    ok, msg, leads = lhs.run_signal_hunt("remotive", query="fastapi")
+    assert ok and len(leads) == 1
+    assert leads[0]["business_name"] == "Acme AI"
+    assert leads[0]["signal_score"] >= 65
+
+    sign_in()
+    leads_res = client.get("/leads")
+    assert leads_res.status_code == 200
+    assert "Lead Signal Hunter" in leads_res.text
+
+    ai_res = client.get("/ai-assistant")
+    assert ai_res.status_code == 200
+    assert "AI Copilot" in ai_res.text
+

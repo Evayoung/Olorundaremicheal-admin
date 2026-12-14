@@ -38,8 +38,44 @@ def setup_discovery_routes(app: Any) -> None:
         return discovery_admin_page(message=message, tone=tone, csrf_token=session.get("_csrf_token", ""))
 
     @app.get("/discovery/new")
-    def discovery_new(session, parent_id: str = ""):
-        return discovery_editor_page(parent_id=parent_id, csrf_token=session.get("_csrf_token", ""))
+    def discovery_new(session, parent_id: str = "", client_name: str = "", client_email: str = "", company: str = "", project_title: str = ""):
+        prefill = {
+            "client_name": client_name,
+            "client_email": client_email,
+            "company": company,
+            "project_title": project_title,
+        } if any((client_name, client_email, company, project_title)) else None
+        return discovery_editor_page(parent_id=parent_id, prefill=prefill, csrf_token=session.get("_csrf_token", ""))
+
+    @app.post("/discovery/admin/ai-generate")
+    def discovery_ai_generate(session, ai_discovery_prompt: str = "", track: str = "general"):
+        from fasthtml.common import Script
+        from app.infrastructure.ai_draft_repository import generate_discovery_draft
+
+        if not ai_discovery_prompt.strip():
+            return Div("Describe the client's project or idea first.", cls="alert alert-warning py-2 mb-0")
+        res = generate_discovery_draft(prompt_text=ai_discovery_prompt, track=track, actor_email=session.get("admin_login_email", ""))
+        if not res.success:
+            return Div(res.message, cls=f"alert alert-{res.tone} py-2 mb-0")
+        data = res.structured or {}
+        if not data.get("questions"):
+            return Div("AI returned plain text instead of structured questions. Try adding a bit more detail.", cls="alert alert-info py-2 mb-0")
+        js = Script(f"""
+        (() => {{
+            const d = {json.dumps(data)};
+            const setField = (sel, v) => {{ const el = document.querySelector(sel); if (el && v) el.value = v; }};
+            setField('[name="project_title"]', d.project_title);
+            setField('[data-framing-field="purpose"]', d.purpose);
+            setField('[data-framing-field="intro_note"]', d.intro_note);
+            setField('[data-framing-field="closing_note"]', d.closing_note);
+            const qJson = document.getElementById('discovery-questions-json');
+            if (qJson && Array.isArray(d.questions)) {{
+                qJson.value = JSON.stringify(d.questions);
+                if (window.__discoveryRenderQuestions) window.__discoveryRenderQuestions(d.questions);
+            }}
+        }})();
+        """)
+        return Div(Div("AI generated framing & questions below. Review and click Create private link.", cls="alert alert-success py-2 mb-0"), js)
 
     @app.post("/discovery/admin/create")
     def discovery_create(
@@ -155,6 +191,73 @@ def setup_discovery_routes(app: Any) -> None:
         if success:
             return Response("", status_code=200, headers={"HX-Redirect": f"/discovery/admin/{record_id}"})
         return Div(message, cls="alert alert-warning py-2 mb-0", role="alert")
+
+    @app.post("/discovery/admin/{record_id}/ai-proposal")
+    def discovery_ai_to_proposal(session, record_id: str):
+        from app.infrastructure.ai_draft_repository import generate_proposal_from_context
+        from app.infrastructure.deal_repository import save_deal_document
+
+        item = get_discovery_request(record_id)
+        if not item:
+            return Div("Discovery record not found.", cls="alert alert-warning py-2 mb-0", role="alert")
+        questions = item.get("questions") or default_discovery_questions(str(item.get("track") or "general"))
+        answers = item.get("answers") or {}
+        qa_lines = []
+        for idx, q in enumerate(questions, 1):
+            ans = answers.get(str(q.get("id") or ""), "")
+            if isinstance(ans, list):
+                ans = ", ".join(str(x) for x in ans)
+            qa_lines.append(f"{idx}. {q.get('label')}\nAnswer: {ans or 'Not provided'}")
+
+        ai_res = generate_proposal_from_context(
+            context={
+                "client_name": str(item.get("client_name") or ""),
+                "client_email": str(item.get("client_email") or ""),
+                "company": str(item.get("company") or ""),
+                "project_title": str(item.get("project_title") or ""),
+                "discovery_qa": "\n\n".join(qa_lines),
+            },
+            actor_email=session.get("admin_login_email", ""),
+        )
+        if not ai_res.success:
+            return Div(ai_res.message, cls=f"alert alert-{ai_res.tone} py-2 mb-0", role="alert")
+
+        data = ai_res.structured or {}
+        sections = data.get("sections") if isinstance(data.get("sections"), list) else [
+            {"order": 1, "title": "1. Project Overview & Scope", "content": ai_res.draft}
+        ]
+        save_res = save_deal_document(
+            deal_id="",
+            client_name=str(item.get("client_name") or "Client"),
+            client_email=str(item.get("client_email") or "client@example.com"),
+            client_phone="",
+            company=str(item.get("company") or ""),
+            project_title=str(data.get("project_title") or item.get("project_title") or "Proposed Platform"),
+            service_type="custom-saas",
+            stage="proposal",
+            document_kind="proposal",
+            document_status="draft",
+            document_title=str(data.get("document_title") or f"{item.get('project_title') or 'Project'} — Proposal"),
+            summary=str(data.get("summary") or f"Proposal drafted from discovery brief for {item.get('client_name') or 'client'}."),
+            background_text="",
+            scope_notes="",
+            option_notes_text="",
+            tech_stack="FastAPI, FastHTML, Faststrap, PostgreSQL",
+            timeline_text=str(data.get("timeline_text") or ""),
+            payment_terms=str(data.get("payment_terms") or ""),
+            line_items=str(data.get("line_items") or ""),
+            exclusions_text="",
+            closing_note="",
+            sections_json=json.dumps(sections),
+            payment_account_id="",
+            amount_ngn=str(data.get("amount_ngn") or 0),
+            deposit_percent="50",
+            valid_until=(date.today() + timedelta(days=30)).isoformat(),
+            due_date="",
+        )
+        if save_res.success and save_res.deal_id:
+            return Response("", status_code=200, headers={"HX-Redirect": f"/deals/{save_res.deal_id}"})
+        return Div(save_res.message, cls="alert alert-warning py-2 mb-0", role="alert")
 
     # Register public token routes after static admin paths to avoid route ambiguity.
     @app.get("/discovery/{token}")

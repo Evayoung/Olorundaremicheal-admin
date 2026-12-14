@@ -139,12 +139,12 @@ def discovery_admin_page(*, message: str = "", tone: str = "info", csrf_token: s
     )
 
 
-def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", message: str = "", tone: str = "info", csrf_token: str = ""):
+def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", prefill: dict | None = None, message: str = "", tone: str = "info", csrf_token: str = ""):
     today = date.today()
     default_expiry = (today + timedelta(days=30)).isoformat()
     is_edit = record is not None
     parent = get_discovery_request(parent_id) if (not is_edit and parent_id) else None
-    item = record or {}
+    item = record or prefill or {}
     if parent:
         next_round = max(1, int(parent.get("round_number") or 1)) + 1
         base_title = str(parent.get("project_title") or "Project Discovery").split(" — Follow-Up")[0]
@@ -175,6 +175,24 @@ def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", me
             Alert(f"Creating Follow-Up Round {next_round} linked to \"{parent.get('project_title') or 'Previous brief'}\".", variant="info", cls="py-2") if parent else "",
             P(message, cls=f"alert alert-{tone} py-2") if message else "",
             P("This link has a response or is closed, so its question snapshot is locked.", cls="alert alert-secondary py-2") if disabled else "",
+            Card(
+                Form(
+                    Div(
+                        Strong("✨ AI Generate Questions", cls="d-block mb-1"),
+                        P("Describe the client's idea in 1–2 sentences and let AI populate the framing and sectioned questions.", cls="admin-module-copy small mb-2"),
+                        Input("ai_discovery_prompt", input_type="textarea", rows="2", placeholder="e.g. A private clinic wants patient booking, tele-consultation notes, and automated reminders."),
+                        Button(Icon("stars", cls="me-1"), "Generate Brief with AI", type="submit", variant="secondary", size="sm", cls="mt-2"),
+                        Div(id="discovery-ai-result", cls="mt-2"),
+                    ),
+                    action="/discovery/admin/ai-generate",
+                    method="post",
+                    hx_post="/discovery/admin/ai-generate",
+                    hx_target="#discovery-ai-result",
+                    hx_swap="innerHTML",
+                    hx_disabled_elt="find button[type='submit']",
+                ),
+                cls="admin-surface-card mb-3",
+            ) if not is_edit else "",
             Card(
                 Form(
                     Input("_csrf", input_type="hidden", value=csrf_token),
@@ -317,6 +335,18 @@ def discovery_detail_page(record_id: str, *, message: str = "", tone: str = "inf
     ]
     if item.get("status") == "submitted":
         actions.append(A(Icon("reply", cls="me-1"), "Create Follow-up", href=f"/discovery/new?parent_id={record_id}", cls="btn btn-sm admin-module-btn"))
+        actions.append(
+            Form(
+                Button(Icon("stars", cls="me-1"), "AI Draft Proposal", type="submit", variant="primary", size="sm"),
+                action=f"/discovery/admin/{record_id}/ai-proposal",
+                method="post",
+                hx_post=f"/discovery/admin/{record_id}/ai-proposal",
+                hx_target="#discovery-admin-feedback",
+                hx_swap="innerHTML",
+                hx_disabled_elt="find button[type='submit']",
+                cls="d-inline",
+            )
+        )
     if item.get("status") == "active" and public_discovery_state(item) == "active":
         actions.append(Form(Input("record_id", input_type="hidden", value=record_id), Button("Close link", type="submit", variant="danger", outline=True, size="sm"), action="/discovery/admin/close", method="post", hx_post="/discovery/admin/close", hx_target="#discovery-admin-feedback", hx_swap="innerHTML", hx_confirm="Close this link? The client will no longer be able to submit it."))
     if item.get("status") == "submitted" and not item.get("reviewed_at"):
@@ -451,6 +481,7 @@ _QUESTION_BUILDER_JS = r"""
     });
     renumber(); sync();
   };
+  window.__discoveryRenderQuestions = render;
   const renumber=()=>root.querySelectorAll('.discovery-builder-row').forEach((row,i)=>{ row.querySelector('[data-question-number]').textContent=`Question ${i+1}`; row.querySelector('[data-bs-toggle="collapse"]').dataset.bsTarget=`#discovery-question-builder-collapse-${i}`; row.querySelector('[data-bs-toggle="collapse"]').setAttribute('aria-controls',`discovery-question-builder-collapse-${i}`); row.querySelector('.accordion-header').id=`discovery-question-builder-header-${i}`; row.querySelector('.accordion-collapse').id=`discovery-question-builder-collapse-${i}`; row.querySelector('.accordion-collapse').setAttribute('aria-labelledby',`discovery-question-builder-header-${i}`); });
   const sync=()=>{
     const questions=[...root.querySelectorAll('.discovery-builder-row')].map(row=>({id:row.dataset.id||makeId(),section:row.querySelector('[data-section]').value.trim(),label:row.querySelector('[data-label]').value.trim(),type:row.querySelector('[data-type]').value,required:row.querySelector('[data-required]').checked,help:row.querySelector('[data-help]').value.trim(),options:row.querySelector('[data-options]')?.value.split('\n').map(v=>v.trim()).filter(Boolean)||[]}));
