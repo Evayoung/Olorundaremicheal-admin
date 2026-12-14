@@ -19,7 +19,7 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   uvicorn
 fastcore==2.2.21
     # via python-fasthtml
-faststrap==0.10.2
+faststrap==0.10.3
     # via -r requirements.in
 h11==0.16.0
     # via

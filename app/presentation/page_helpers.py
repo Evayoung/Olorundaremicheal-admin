@@ -359,6 +359,7 @@ def toast_fragment(title: str, message: str, variant: str = "success") -> Modern
         visual_style="glass",
         placement=ToastPlacement(position="top-right"),
         duration=5000,
+        show_progress=True,
         hx_swap_oob="afterbegin:#toast-container",
     )
 
