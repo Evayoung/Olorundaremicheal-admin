@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 from fasthtml.common import A, Button, Div
 from starlette.responses import FileResponse, JSONResponse, Response
 
@@ -50,6 +51,16 @@ except ImportError:
     from presentation.pages.deal_detail import deal_detail_page, deal_generate_result_fragment
 
 
+
+def _valid_uuid(value: str) -> bool:
+    if not value:
+        return False
+    try:
+        UUID(value)
+        return True
+    except (ValueError, TypeError, AttributeError):
+        return False
+
 def setup_deal_routes(app: Any) -> None:
     @app.get("/deals")
     def deals(
@@ -60,8 +71,22 @@ def setup_deal_routes(app: Any) -> None:
         deal_id: str = "",
         from_submission: str = "",
         from_kind: str = "all",
+        client_name: str = "",
+        client_email: str = "",
+        client_phone: str = "",
+        company: str = "",
+        project_title: str = "",
+        lead_id: str = "",
     ) -> Any:
-        prefill = {}
+        prefill = {
+            "client_name": client_name[:120],
+            "client_email": client_email[:254],
+            "client_phone": client_phone[:60],
+            "company": company[:160],
+            "project_title": project_title[:180],
+            "document_title": f"{project_title[:160]} Proposal" if project_title else "",
+            "source_lead_id": lead_id[:64],
+        } if any((client_name, client_email, client_phone, company, project_title)) else {}
         if from_submission.strip():
             submission = get_submission(from_submission, kind=from_kind)
             if submission:
@@ -146,6 +171,7 @@ def setup_deal_routes(app: Any) -> None:
         invoice_payment_terms: str = "",
         source_submission_id: str = "",
         source_submission_kind: str = "",
+        source_lead_id: str = "",
     ) -> Any:
         result = save_deal_document(
             deal_id=deal_id,
@@ -179,6 +205,9 @@ def setup_deal_routes(app: Any) -> None:
             source_submission_id=source_submission_id,
             source_submission_kind=source_submission_kind,
         )
+        if result.success and result.deal_id and _valid_uuid(source_lead_id):
+            from app.infrastructure.lead_repository import link_lead_conversion
+            link_lead_conversion(source_lead_id, deal_id=result.deal_id)
         if result.success:
             target_deal_id = result.deal_id or deal_id
             return (
@@ -220,6 +249,7 @@ def setup_deal_routes(app: Any) -> None:
         invoice_payment_terms: str = "",
         source_submission_id: str = "",
         source_submission_kind: str = "",
+        source_lead_id: str = "",
     ) -> Any:
         result = save_quick_document(
             client_name=client_name,
@@ -243,6 +273,9 @@ def setup_deal_routes(app: Any) -> None:
             source_submission_kind=source_submission_kind,
         )
         if result.success and result.deal_id:
+            if _valid_uuid(source_lead_id):
+                from app.infrastructure.lead_repository import link_lead_conversion
+                link_lead_conversion(source_lead_id, deal_id=result.deal_id)
             return Response("", status_code=200, headers={"HX-Redirect": f"/deals?deal_id={result.deal_id}"})
         title_text = "Quick document not created"
         return Div(deal_save_status_fragment(title_text, result.message, tone=result.tone))

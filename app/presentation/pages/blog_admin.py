@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-from fasthtml.common import A, Div, Fieldset, Form, H2, H3, Iframe, Img, Input, Label, NotStr, Option, P, Select, Span, Strong
+from fasthtml.common import A, Div, Fieldset, Form, H2, H3, H4, Iframe, Img, Input, Label, NotStr, Option, P, Select, Span, Strong
 from faststrap import Badge, Button, Card, Col, EmptyState, Fx, Icon, Modal, Progress, Row, SEO, Spinner, StatusBadge
 
 from app.config import settings

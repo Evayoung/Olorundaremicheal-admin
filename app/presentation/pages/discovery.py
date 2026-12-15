@@ -197,6 +197,7 @@ def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", pr
                 Form(
                     Input("_csrf", input_type="hidden", value=csrf_token),
                     Input("parent_discovery_id", input_type="hidden", value=parent_id) if parent else "",
+                    Input("source_lead_id", input_type="hidden", value=(prefill or {}).get("source_lead_id", "")),
                     Div(
                         Input("client_name", label="Client name", required=True, maxlength="120", autocomplete="name", value=item.get("client_name", ""), disabled=disabled),
                         Input("client_email", input_type="email", label="Client email", required=True, maxlength="254", autocomplete="email", value=item.get("client_email", ""), disabled=disabled),
@@ -686,7 +687,7 @@ def public_discovery_page(token: str, *, message: str = "", values: dict[str, ob
                             Col(Input("client_name", input_type="text", label="Your name", value=str(values.get("client_name") or item.get("client_name") or ""), required=True, maxlength="120", autocomplete="name"), span=12, md=6),
                             Col(Input("client_email", input_type="email", label="Email address", value=str(values.get("client_email") or item.get("client_email") or ""), required=True, maxlength="254", autocomplete="email"), span=12, md=6),
                             Col(Input("company", input_type="text", label="Organization / Business name (optional)", value=str(values.get("company") or item.get("company") or ""), maxlength="160", autocomplete="organization"), span=12),
-                            g=3,
+                            cls="g-3",
                         ),
                         cls="doc-card-body",
                     ),

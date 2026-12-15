@@ -38,12 +38,15 @@ def setup_discovery_routes(app: Any) -> None:
         return discovery_admin_page(message=message, tone=tone, csrf_token=session.get("_csrf_token", ""))
 
     @app.get("/discovery/new")
-    def discovery_new(session, parent_id: str = "", client_name: str = "", client_email: str = "", company: str = "", project_title: str = ""):
+    def discovery_new(session, parent_id: str = "", client_name: str = "", client_email: str = "", company: str = "", project_title: str = "", lead_id: str = ""):
+        from app.security import csrf_token_context
+        csrf_token_context.set(session.get("_csrf_token", ""))
         prefill = {
             "client_name": client_name,
             "client_email": client_email,
             "company": company,
             "project_title": project_title,
+            "source_lead_id": lead_id[:64],
         } if any((client_name, client_email, company, project_title)) else None
         return discovery_editor_page(parent_id=parent_id, prefill=prefill, csrf_token=session.get("_csrf_token", ""))
 
@@ -92,6 +95,7 @@ def setup_discovery_routes(app: Any) -> None:
         closing_note: str = "",
         parent_discovery_id: str = "",
         questions_json: str = "[]",
+        source_lead_id: str = "",
     ):
         try:
             questions = json.loads(questions_json)
@@ -114,6 +118,9 @@ def setup_discovery_routes(app: Any) -> None:
         )
         if not success or not item:
             return Div(message, cls="alert alert-warning py-2 mb-0", role="alert")
+        if source_lead_id:
+            from app.infrastructure.lead_repository import link_lead_conversion
+            link_lead_conversion(source_lead_id, discovery_id=str(item.get("id") or ""))
         detail_url = f"/discovery/admin/{item['id']}"
         if req.headers.get("HX-Request", "").lower() == "true":
             return Response("", headers={"HX-Redirect": detail_url})

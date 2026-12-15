@@ -5,13 +5,14 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fasthtml.common import A, Div, Form, H2, H3, H4, Input, Label, P, Span, Strong, Textarea
-from faststrap import Badge, Button, Card, Col, EmptyState, Fx, Icon, Modal, Row, SEO, Select, Spinner, StatCard, StatusBadge
+from faststrap import Badge, Button, Card, Col, EmptyState, Fx, Icon, Input as FastInput, Modal, Row, SEO, Select, Spinner, StatCard, StatusBadge
 
 from app.config import settings
 from app.infrastructure.lead_hunt_service import SOURCE_LABELS
 from app.infrastructure.lead_repository import get_lead, leads_storage_state, list_leads
 from app.presentation.page_helpers import loading_action_button, status_alert, toggle_pill_group
 from app.presentation.shell import page_frame
+from app.security import csrf_token_context
 
 
 def _score_badge(score: int) -> Badge:
@@ -38,16 +39,17 @@ def _status_badge(status: str) -> StatusBadge:
 def _add_lead_modal() -> Modal:
     return Modal(
         Form(
+            Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
             Row(
-                Col(Input("business_name", label="Business / Company Name", required=True, placeholder="e.g. Zenith Dental Clinic"), span=12, md=6),
-                Col(Input("contact_name", label="Contact Name (optional)", placeholder="e.g. Dr. Musa"), span=12, md=6),
-                Col(Input("email", input_type="email", label="Email (optional)", placeholder="hello@clinic.com"), span=12, md=6),
-                Col(Input("phone", label="Phone / WhatsApp (optional)", placeholder="+234... / +44..."), span=12, md=6),
-                Col(Input("website", label="Website URL (auto-scanned for signals)", placeholder="https://example.com"), span=12, md=6),
-                Col(Input("location", label="City / Country", placeholder="e.g. London, UK or Lagos"), span=12, md=6),
-                Col(Input("category", label="Niche / Role", placeholder="e.g. Healthcare, SaaS, E-commerce"), span=12),
-                Col(Input("notes", input_type="textarea", rows="3", label="Notes", placeholder="Context or pain points observed..."), span=12),
-                g=3,
+                Col(FastInput("business_name", label="Business / Company Name", required=True, placeholder="e.g. Zenith Dental Clinic"), span=12, md=6),
+                Col(FastInput("contact_name", label="Contact Name (optional)", placeholder="e.g. Dr. Musa"), span=12, md=6),
+                Col(FastInput("email", input_type="email", label="Email (optional)", placeholder="hello@clinic.com"), span=12, md=6),
+                Col(FastInput("phone", label="Phone / WhatsApp (optional)", placeholder="+234... / +44..."), span=12, md=6),
+                Col(FastInput("website", label="Website URL (auto-scanned for signals)", placeholder="https://example.com"), span=12, md=6),
+                Col(FastInput("location", label="City / Country", id="manual-lead-location", placeholder="e.g. London, UK or Lagos"), span=12, md=6),
+                Col(FastInput("category", label="Niche / Role", placeholder="e.g. Healthcare, SaaS, E-commerce"), span=12),
+                Col(FastInput("notes", input_type="textarea", rows="3", label="Notes", placeholder="Context or pain points observed..."), span=12),
+                cls="g-3",
             ),
             Div(id="add-lead-feedback", cls="mt-3"),
             Div(
@@ -78,21 +80,22 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
     won_count = sum(1 for item in all_leads if item.get("status") in {"replied", "converted"})
 
     kpis = Row(
-        Col(StatCard("Total Leads", str(len(all_leads)), icon="bullseye"), span=6, lg=3),
-        Col(StatCard("Hot Signals (65+)", str(hot_count), icon="fire", variant="danger"), span=6, lg=3),
-        Col(StatCard("Contacted", str(contacted_count), icon="send-check", variant="primary"), span=6, lg=3),
-        Col(StatCard("Replied / Converted", str(won_count), icon="trophy", variant="success"), span=6, lg=3),
-        cls="g-3 mb-4",
+        Col(StatCard("Total Leads", str(len(all_leads)), icon="bullseye"), span=12, md=6, lg=3),
+        Col(StatCard("Hot Signals (65+)", str(hot_count), icon="fire", variant="danger"), span=12, md=6, lg=3),
+        Col(StatCard("Contacted", str(contacted_count), icon="send-check", variant="primary"), span=12, md=6, lg=3),
+        Col(StatCard("Replied / Converted", str(won_count), icon="trophy", variant="success"), span=12, md=6, lg=3),
+        cls="g-3 mb-4 admin-lead-kpis",
     )
 
     hunt_card = Card(
         Form(
+            Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
             Div(
                 Div(
                     H3("Hunt Client Signals", cls="admin-subsection-title mb-1"),
                     P("Switch between foreign/remote contract feeds and local business directories. Duplicates are skipped automatically.", cls="admin-module-copy small mb-0"),
                 ),
-                Button(Icon("plus-lg", cls="me-1"), "Add Lead Manually", type="button", cls="btn btn-sm admin-muted-btn", **{"data_bs_toggle": "modal", "data_bs_target": "#addLeadModal"}),
+                Button(Icon("plus-lg", cls="me-1"), "Add Lead Manually", type="button", cls="btn btn-sm admin-muted-btn admin-lead-action", **{"data_bs_toggle": "modal", "data_bs_target": "#addLeadModal"}),
                 cls="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3",
             ),
             Row(
@@ -109,14 +112,14 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
                     span=12, md=4,
                 ),
                 Col(
-                    Input("query", label="Niche / Keywords", value="python", placeholder="e.g. python, fastapi, ai, clinic, restaurant"),
+                    FastInput("query", label="Niche / Keywords", value="python", placeholder="e.g. python, fastapi, ai, clinic, restaurant"),
                     span=12, md=4,
                 ),
                 Col(
-                    Input("location", label="Location (for Google Places)", placeholder="e.g. London, UK or Austin, TX"),
+                    FastInput("location", label="Location (for Google Places)", id="hunt-location", placeholder="e.g. London, UK or Austin, TX"),
                     span=12, md=4,
                 ),
-                g=3,
+                cls="g-3",
             ),
             Div(
                 loading_action_button("Hunt Signals Now", endpoint="/leads/hunt", target="#leads-hunt-feedback"),
@@ -146,7 +149,7 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
                 A(
                     label,
                     href=f"/leads?status={val}&source={source}&search={quote(search)}",
-                    cls=f"admin-filter-chip{' active' if status == val else ''}",
+                    cls=f"admin-filter-chip admin-lead-filter-chip{' active' if status == val else ''}",
                 )
                 for val, label in status_tabs
             ],
@@ -154,18 +157,18 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
         ),
         Row(
             Col(
-                Select(
+                    Select(
                     "source",
                     ("all", "All sources", source == "all"),
                     *[(k, v, source == k) for k, v in SOURCE_LABELS.items()],
-                    label=None,
+                        label="Filter by source",
                 ),
                 span=12, md=4,
             ),
-            Col(Input("search", value=search, placeholder="Search business, role, city, or notes..."), span=12, md=6),
+            Col(FastInput("search", label="Search leads", value=search, placeholder="Search business, role, city, or notes..."), span=12, md=6),
             Col(Button("Filter", type="submit", cls="btn admin-module-btn w-100"), span=12, md=2),
             Input(type="hidden", name="status", value=status),
-            g=2,
+            cls="g-2",
         ),
         action="/leads",
         method="get",
@@ -191,7 +194,7 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
                     P(sig_text, cls="admin-module-copy small mb-3"),
                     Div(
                         Badge(SOURCE_LABELS.get(str(item.get("source_type") or "manual"), "Lead"), variant="secondary"),
-                        A("Open Lead →", href=f"/leads/{lid}", cls="btn btn-sm admin-module-btn ms-auto"),
+                        A("Open Lead →", href=f"/leads/{lid}", cls="btn btn-sm admin-module-btn admin-lead-action ms-auto"),
                         cls="d-flex align-items-center gap-2 mt-auto",
                     ),
                     cls=[Fx.base, Fx.fade_in, Fx.hover_lift, "admin-surface-card h-100 d-flex flex-column"],
@@ -216,12 +219,12 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
             filter_bar,
             Row(*cards, cls="g-4") if cards else EmptyState(icon="bullseye", title="No leads matching these filters", description="Run 'Hunt Signals Now' above or add a lead manually."),
         ),
-        _add_lead_modal(),
     ]
 
     return (
         *SEO(robots="noindex, nofollow", title=f"{settings.app_name} | Signal Hunter Leads", url=f"{settings.base_url}/leads"),
         *page_frame(*body, current="/leads", title="Lead Signal Hunter"),
+        _add_lead_modal(),
     )
 
 
@@ -253,8 +256,8 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
     source_url = str(lead.get("source_url") or "")
     category = str(lead.get("category") or "")
 
-    discovery_href = f"/discovery/new?client_name={quote(contact)}&client_email={quote(email)}&company={quote(biz)}&project_title={quote(f'{biz} — Project Discovery')}"
-    deal_href = f"/deals?client_name={quote(contact)}&client_email={quote(email)}&company={quote(biz)}&project_title={quote(category or biz)}"
+    discovery_href = f"/discovery/new?lead_id={quote(lead_id)}&client_name={quote(contact)}&client_email={quote(email)}&company={quote(biz)}&project_title={quote(f'{biz} — Project Discovery')}"
+    deal_href = f"/deals?lead_id={quote(lead_id)}&client_name={quote(contact)}&client_email={quote(email)}&client_phone={quote(phone)}&company={quote(biz)}&project_title={quote(category or biz)}"
 
     snapshot_card = Card(
         Div(
@@ -268,11 +271,12 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
             Div(Span("Contact", cls="admin-field-label"), Strong(contact or "—")),
             Div(Span("Email", cls="admin-field-label"), Strong(email or "Not listed")),
             Div(Span("Phone", cls="admin-field-label"), Strong(phone or "Not listed")),
-            Div(Span("Website", cls="admin-field-label"), A(website, href=website if website.startswith("http") else f"https://{website}", target="_blank", cls="text-info small") if website else Strong("None")),
-            Div(Span("Source Link", cls="admin-field-label"), A("View Original Listing ↗", href=source_url, target="_blank", cls="text-info small") if source_url else Strong("Manual")),
+            Div(Span("Website", cls="admin-field-label"), A(website, href=website if website.startswith(("http://", "https://")) else f"https://{website}", target="_blank", rel="noopener noreferrer", cls="text-info small") if website else Strong("None")),
+            Div(Span("Source Link", cls="admin-field-label"), A("View Original Listing ↗", href=source_url, target="_blank", rel="noopener noreferrer", cls="text-info small") if source_url.startswith(("http://", "https://")) else Strong("Manual")),
             cls="admin-field-grid mb-4",
         ),
         Form(
+            Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
             Select(
                 "status",
                 ("new", "New", lead.get("status") == "new"),
@@ -283,7 +287,7 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
                 ("archived", "Archived", lead.get("status") == "archived"),
                 label="Pipeline Status",
             ),
-            Input("notes", input_type="textarea", rows="3", label="Notes", value=str(lead.get("notes") or "")),
+            FastInput("notes", input_type="textarea", rows="3", label="Notes", value=str(lead.get("notes") or "")),
             loading_action_button("Update Lead", endpoint=f"/leads/{lead_id}/status", target="#lead-status-feedback", button_cls="btn btn-sm admin-module-btn mt-2"),
             Div(id="lead-status-feedback", cls="mt-2"),
             action=f"/leads/{lead_id}/status",
@@ -296,12 +300,13 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
         Div(
             P("Convert to Client Pipeline", cls="admin-subsection-title mb-2"),
             Div(
-                A(Icon("clipboard2-check", cls="me-1"), "Send to Discovery", href=discovery_href, cls="btn btn-sm btn-outline-primary"),
-                A(Icon("briefcase", cls="me-1"), "Convert to Deal", href=deal_href, cls="btn btn-sm btn-outline-success"),
+                A(Icon("clipboard2-check", cls="me-1"), "Send to Discovery", href=discovery_href, cls="btn btn-sm btn-outline-primary admin-lead-action"),
+                A(Icon("briefcase", cls="me-1"), "Convert to Deal", href=deal_href, cls="btn btn-sm btn-outline-success admin-lead-action"),
                 cls="d-flex flex-wrap gap-2 mb-3",
             ),
             Form(
-                Button(Icon("trash3", cls="me-1"), "Delete Lead", type="submit", variant="danger", outline=True, size="sm"),
+                Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
+                Button(Icon("trash3", cls="me-1"), "Delete Lead", type="submit", variant="danger", outline=True, size="sm", cls="admin-lead-action"),
                 action=f"/leads/{lead_id}/delete",
                 method="post",
                 onsubmit="return confirm('Delete this lead permanently?')",
@@ -325,6 +330,7 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
         Div(
             H3("Detected Pain & Buying Signals", cls="admin-subsection-title mb-0"),
             Form(
+                Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
                 loading_action_button("Re-Scan Website", endpoint=f"/leads/{lead_id}/analyze", target="#lead-analyze-feedback", button_cls="btn btn-sm admin-muted-btn"),
                 action=f"/leads/{lead_id}/analyze",
                 method="post",
@@ -343,6 +349,7 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
         H3("✨ AI Outreach Studio", cls="admin-subsection-title mb-1"),
         P("Generate a personalized WhatsApp or Email opener referencing this prospect's exact signals.", cls="admin-module-copy small mb-3"),
         Form(
+            Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
             Div(
                 Label("Channel", cls="admin-form-label"),
                 toggle_pill_group("channel", [("whatsapp", "WhatsApp (Direct)"), ("email", "Cold Email")], selected_value="whatsapp"),

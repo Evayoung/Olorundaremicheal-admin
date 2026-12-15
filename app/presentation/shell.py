@@ -296,6 +296,7 @@ def admin_mobile_drawer(current: str = "/") -> Div:
     overview_nav = SidebarNavbar(
         _sidebar_nav_item("Overview", "/", "grid", current, prefix="mob"),
         theme="dark",
+        collapsible=False,
         cls="admin-sidebar-nav",
     )
     overview_section = Div(
@@ -309,6 +310,7 @@ def admin_mobile_drawer(current: str = "/") -> Div:
         nav = SidebarNavbar(
             *[_sidebar_nav_item(label, href, icon, current, prefix="mob") for label, href, icon in group["items"]],
             theme="dark",
+            collapsible=False,
             cls="admin-sidebar-nav",
         )
         group_div = Div(

@@ -3,18 +3,105 @@
 from __future__ import annotations
 
 import hashlib
+import httpx
+import httpcore
 import json
 import os
 import re
+import ipaddress
+import socket
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote_plus, urlencode
+from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
 
 
 _USER_AGENT = "NeoAdminSignalHunter/1.0"
+_MAX_HTML_BYTES = 250_000
+
+
+def _public_http_url(value: str) -> tuple[str, tuple[str, ...]]:
+    """Return a URL and validated public IPs to which the request may be pinned."""
+    raw = (value or "").strip()
+    if not raw:
+        raise ValueError("Website URL is empty")
+    url = raw if "://" in raw else f"https://{raw}"
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("Only public HTTP or HTTPS website URLs are supported")
+    if parsed.username or parsed.password:
+        raise ValueError("Website URLs must not contain embedded credentials")
+    host = parsed.hostname.rstrip(".").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        raise ValueError("Private or local website addresses are not allowed")
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            addresses = [ipaddress.ip_address(item[4][0]) for item in socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)]
+        except (OSError, ValueError) as exc:
+            raise ValueError("Website host could not be resolved") from exc
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Private or local website addresses are not allowed")
+    return url, tuple(str(address) for address in addresses)
+
+
+def _fetch_public_website(value: str) -> tuple[str, bytes]:
+    """Fetch a bounded page while pinning the socket to its validated public IP."""
+    current_url = value
+    for _ in range(6):
+        current_url, addresses = _public_http_url(current_url)
+        last_error: Exception | None = None
+        for address in addresses:
+            try:
+                backend = _PinnedNetworkBackend(address)
+                transport = httpx.HTTPTransport(trust_env=False, retries=0)
+                # httpx's transport creates the pool internally; replace it with a pool
+                # using a backend fixed to this already-validated address.
+                transport._pool.close()
+                transport._pool = httpcore.ConnectionPool(network_backend=backend)
+                with httpx.Client(timeout=10, follow_redirects=False, trust_env=False, transport=transport) as client:
+                    with client.stream("GET", current_url, headers={"User-Agent": _USER_AGENT}) as response:
+                        if response.is_redirect:
+                            location = response.headers.get("location")
+                            if not location:
+                                raise ValueError("Website returned a redirect without a destination")
+                            current_url = urljoin(current_url, location)
+                            break
+                        response.raise_for_status()
+                        body = bytearray()
+                        for chunk in response.iter_bytes():
+                            body.extend(chunk[: max(0, _MAX_HTML_BYTES - len(body))])
+                            if len(body) >= _MAX_HTML_BYTES:
+                                break
+                        return current_url, bytes(body)
+            except httpx.TransportError as exc:
+                last_error = exc
+        else:
+            if last_error:
+                raise last_error
+            raise ValueError("No public website address was available")
+    raise ValueError("Website redirected too many times")
+
+
+class _PinnedNetworkBackend(httpcore.NetworkBackend):
+    """httpcore backend that ignores later DNS and dials one validated IP only."""
+
+    def __init__(self, address: str):
+        self.address = address
+        self.backend = httpcore.SyncBackend()
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        return self.backend.connect_tcp(self.address, port, timeout, local_address, socket_options)
+
+    def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        return self.backend.connect_unix_socket(path, timeout, socket_options)
+
+    def sleep(self, seconds):
+        return self.backend.sleep(seconds)
 
 SOURCE_LABELS = {
     "remotive": "Remotive (Remote Tech)",
@@ -41,7 +128,7 @@ def _fetch_json(url: str, *, method: str = "GET", payload: dict | None = None, h
         hdrs["Content-Type"] = "application/json"
     req = Request(url, data=data, method=method, headers=hdrs)
     with urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+        return json.loads(resp.read(2_000_000).decode("utf-8", errors="replace"))
 
 
 def analyze_website_signals(website: str, *, rating: float | None = None, review_count: int | None = None) -> tuple[int, list[dict[str, str]]]:
@@ -58,8 +145,10 @@ def analyze_website_signals(website: str, *, rating: float | None = None, review
             "evidence": "Prospect has no dedicated website URL on file.",
         })
     else:
-        if not url.startswith(("http://", "https://")):
-            url = f"https://{url}"
+        try:
+            url, _address = _public_http_url(url)
+        except ValueError as exc:
+            return 35, [{"type": "UNSAFE_OR_INVALID_WEBSITE", "label": "Website not scanned", "evidence": str(exc)}]
         if url.startswith("http://"):
             score += 20
             signals.append({
@@ -68,9 +157,8 @@ def analyze_website_signals(website: str, *, rating: float | None = None, review
                 "evidence": f"Website uses insecure HTTP ({url}).",
             })
         try:
-            req = Request(url, headers={"User-Agent": _USER_AGENT})
-            with urlopen(req, timeout=10) as resp:
-                html = resp.read(250_000).decode("utf-8", errors="replace")
+            url, body = _fetch_public_website(url)
+            html = body.decode("utf-8", errors="replace")
             soup = BeautifulSoup(html, "html.parser")
             viewport = soup.find("meta", attrs={"name": re.compile(r"^viewport$", re.I)})
             if not viewport:
@@ -97,7 +185,7 @@ def analyze_website_signals(website: str, *, rating: float | None = None, review
                     "label": "Minimal or placeholder site",
                     "evidence": f"Page contains only {text_len} characters of visible copy.",
                 })
-        except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError, httpx.HTTPError) as exc:
             score += 35
             signals.append({
                 "type": "BROKEN_WEBSITE",
@@ -160,7 +248,7 @@ def hunt_remotive(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
                 "notes": f"Salary/Tags: {job.get('salary') or 'Not listed'}",
             })
         return True, f"Fetched {len(leads)} remote opportunities from Remotive.", leads
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"Remotive could not be reached: {exc}", []
 
 
@@ -198,7 +286,7 @@ def hunt_remoteok(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
                 "notes": f"Tags: {', '.join((item.get('tags') or [])[:6])}",
             })
         return True, f"Fetched {len(leads)} listings from RemoteOK.", leads
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"RemoteOK could not be reached: {exc}", []
 
 
@@ -235,7 +323,7 @@ def hunt_hn_freelance(query: str = "freelance", *, limit: int = 12) -> tuple[boo
                 "notes": text[:600],
             })
         return True, f"Fetched {len(leads)} Hacker News posts.", leads
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"Hacker News API could not be reached: {exc}", []
 
 
@@ -272,7 +360,7 @@ def hunt_github_help(query: str = "fastapi", *, limit: int = 12) -> tuple[bool, 
                 "notes": desc[:500],
             })
         return True, f"Fetched {len(leads)} repositories from GitHub.", leads
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"GitHub API could not be reached: {exc}", []
 
 
@@ -314,7 +402,7 @@ def hunt_google_places(query: str, location: str = "", *, limit: int = 12) -> tu
                 "notes": f"Google rating: {rating or '-'} ({rev_count or 0} reviews)",
             })
         return True, f"Fetched and scored {len(leads)} businesses from Google Places.", leads
-    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"Google Places API error: {exc}", []
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from uuid import UUID
 from typing import Any
 
 from fasthtml.common import Button, Div, Form, Input, P, Textarea
@@ -20,6 +21,15 @@ from app.infrastructure.lead_repository import (
 )
 from app.presentation.page_helpers import loading_action_button, status_alert, toast_fragment
 from app.presentation.pages.leads import lead_detail_page, leads_workspace_page
+from app.security import csrf_token_context
+
+
+def _valid_lead_id(value: str) -> bool:
+    try:
+        UUID(value)
+        return True
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def setup_lead_routes(app: Any) -> None:
@@ -73,6 +83,8 @@ def setup_lead_routes(app: Any) -> None:
 
     @app.post("/leads/{lead_id}/analyze")
     def lead_analyze(lead_id: str) -> Any:
+        if not _valid_lead_id(lead_id):
+            return status_alert("Scan failed", "Invalid lead identifier.", "warning")
         ok, msg = refresh_lead_signals(lead_id)
         if ok:
             return (
@@ -83,6 +95,8 @@ def setup_lead_routes(app: Any) -> None:
 
     @app.post("/leads/{lead_id}/status")
     def lead_status_update(lead_id: str, status: str = "new", notes: str = "") -> Any:
+        if not _valid_lead_id(lead_id):
+            return status_alert("Update failed", "Invalid lead identifier.", "warning")
         ok, msg = update_lead_status(lead_id, status, notes=notes)
         if ok:
             return (
@@ -93,6 +107,8 @@ def setup_lead_routes(app: Any) -> None:
 
     @app.post("/leads/{lead_id}/outreach")
     def lead_outreach_generate(session, lead_id: str, channel: str = "whatsapp") -> Any:
+        if not _valid_lead_id(lead_id) or channel not in {"whatsapp", "email"}:
+            return status_alert("Outreach not generated", "Choose a valid lead and channel.", "warning")
         lead = get_lead(lead_id)
         if not lead:
             return status_alert("Lead not found", "Could not load lead.", "warning")
@@ -102,6 +118,7 @@ def setup_lead_routes(app: Any) -> None:
         return Div(
             status_alert("Outreach draft ready", "Review, edit if needed, copy, or log as sent.", "success"),
             Form(
+                Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
                 Input(type="hidden", name="channel", value=channel),
                 Textarea(res.draft, name="message", rows=6, cls="form-control admin-form-control mt-2", id="lead-outreach-draft"),
                 Div(
@@ -109,7 +126,7 @@ def setup_lead_routes(app: Any) -> None:
                         "Copy Message",
                         type="button",
                         cls="btn btn-sm admin-muted-btn",
-                        onclick="navigator.clipboard.writeText(document.getElementById('lead-outreach-draft').value).then(() => this.textContent = 'Copied!')",
+                        onclick="navigator.clipboard.writeText(document.getElementById('lead-outreach-draft').value).then(() => this.textContent = 'Copied!').catch(() => alert('Copy failed; select and copy the message manually.'))",
                     ),
                     loading_action_button("Log as Sent", endpoint=f"/leads/{lead_id}/outreach/log", target="#lead-outreach-result", button_cls="btn btn-sm btn-primary"),
                     cls="d-flex flex-wrap gap-2 mt-2",
@@ -124,6 +141,8 @@ def setup_lead_routes(app: Any) -> None:
 
     @app.post("/leads/{lead_id}/outreach/log")
     def lead_outreach_log(lead_id: str, channel: str = "whatsapp", message: str = "") -> Any:
+        if not _valid_lead_id(lead_id) or channel not in {"whatsapp", "email"} or not message.strip():
+            return status_alert("Could not log outreach", "A valid lead, channel, and message are required.", "warning")
         ok, msg = log_lead_outreach(lead_id, channel=channel, message=message)
         if ok:
             return (
@@ -134,6 +153,8 @@ def setup_lead_routes(app: Any) -> None:
 
     @app.post("/leads/{lead_id}/delete")
     def lead_delete(lead_id: str) -> Any:
+        if not _valid_lead_id(lead_id):
+            return RedirectResponse("/leads?message=Invalid%20lead%20identifier&tone=warning", status_code=303)
         ok, msg = delete_lead(lead_id)
         if ok:
             return RedirectResponse("/leads", status_code=303)

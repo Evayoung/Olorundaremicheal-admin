@@ -18,6 +18,7 @@ from app.infrastructure.supabase_client import service_role_is_configured
 from app.presentation.page_helpers import floating_field, loading_action_button, search_filter_bar, status_alert, textarea_field, toggle_pill_group
 from app.presentation.pages.deal_documents import documents_tab
 from app.presentation.shell import page_frame
+from app.security import csrf_token_context
 
 
 def deal_save_status_fragment(title: str, message: str, tone: str = "info") -> Div:
@@ -65,8 +66,10 @@ def _quick_document_form(prefill: dict[str, str] | None = None) -> Form:
     initial_title = values.get("project_title", "")
     initial_summary = values.get("summary", "")
     return Form(
+        Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
         Input(type="hidden", name="source_submission_id", value=values.get("source_submission_id", "")),
         Input(type="hidden", name="source_submission_kind", value=values.get("source_submission_kind", "")),
+        Input(type="hidden", name="source_lead_id", value=values.get("source_lead_id", "")),
         P("Created from an inquiry. Saving creates the client project; the inquiry stays in your inbox for follow-up.", cls="admin-module-copy mb-3") if values.get("source_submission_id") else "",
         Div(
             P("Client", cls="admin-form-section-title"),

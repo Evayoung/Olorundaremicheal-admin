@@ -169,3 +169,25 @@
 .placeholder-height-sm {
   min-height: 12rem;
 }
+
+
+/* Signal Hunter mobile card and tap-target polish. */
+.admin-lead-filter-chip {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.8rem;
+}
+.admin-lead-action {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 575.98px) {
+  .admin-lead-kpis > .col {
+    flex: 0 0 100%;
+    width: 100%;
+  }
+}

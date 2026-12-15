@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from typing import Any
+from uuid import UUID
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
@@ -48,7 +49,7 @@ def leads_storage_state() -> str:
         if exc.code in {400, 404}:
             return "migration_required"
         return "unavailable"
-    except (URLError, TimeoutError, ValueError):
+    except (URLError, TimeoutError, ValueError, OSError):
         return "unavailable"
 
 
@@ -92,12 +93,37 @@ def upsert_hunted_leads(leads: list[dict[str, Any]], *, actor_email: str = "") -
         return False, "Supabase service role configuration is required.", 0
     if not leads:
         return True, "No new leads matched.", 0
+    allowed_sources = {"remotive", "remoteok", "hn_freelance", "github", "google_places"}
+    clean_leads = []
+    seen_keys: set[str] = set()
+    for item in leads:
+        source_type = str(item.get("source_type") or "")
+        key = str(item.get("external_key") or "").strip()
+        if source_type not in allowed_sources or not key or key in seen_keys:
+            continue
+        seen_keys.add(key)
+        row = dict(item)
+        row["business_name"] = str(row.get("business_name") or "Lead")[:160]
+        row["contact_name"] = str(row.get("contact_name") or "")[:120]
+        row["email"] = str(row.get("email") or "")[:254]
+        row["phone"] = str(row.get("phone") or "")[:60]
+        row["website"] = str(row.get("website") or "")[:300]
+        row["source_url"] = str(row.get("source_url") or "")[:1000]
+        row["location"] = str(row.get("location") or "")[:160]
+        row["category"] = str(row.get("category") or "")[:120]
+        row["notes"] = str(row.get("notes") or "")[:2000]
+        row["signal_score"] = max(0, min(100, int(row.get("signal_score") or 0)))
+        row["signals"] = [signal for signal in (row.get("signals") or []) if isinstance(signal, dict)][:30]
+        row["status"] = "new"
+        clean_leads.append(row)
+    if not clean_leads:
+        return True, "No valid new leads matched.", 0
     try:
         rows = _request(
             "leads",
             "POST",
             params={"on_conflict": "external_key"},
-            payload=leads,
+            payload=clean_leads,
             prefer="resolution=ignore-duplicates,return=representation",
         ) or []
         record_audit_event(action="leads_hunted", target_type="lead", actor_email=actor_email, detail=f"Inserted {len(rows)} leads")
@@ -207,3 +233,29 @@ def delete_lead(lead_id: str) -> tuple[bool, str]:
         return True, "Lead deleted."
     except (HTTPError, URLError, TimeoutError, ValueError) as exc:
         return False, f"Could not delete lead: {exc}"
+
+
+def link_lead_conversion(lead_id: str, *, discovery_id: str = "", deal_id: str = "") -> tuple[bool, str]:
+    """Record a successfully created discovery/deal against its source lead."""
+    try:
+        UUID(lead_id)
+        if discovery_id:
+            UUID(discovery_id)
+        if deal_id:
+            UUID(deal_id)
+    except (ValueError, TypeError, AttributeError):
+        return False, "Invalid lead or conversion identifier."
+    if not service_role_is_configured():
+        return False, "Supabase configuration required."
+    payload: dict[str, str] = {}
+    if discovery_id:
+        payload["linked_discovery_id"] = discovery_id
+    if deal_id:
+        payload["linked_deal_id"] = deal_id
+    if not payload:
+        return False, "A discovery or deal ID is required."
+    try:
+        _request("leads", "PATCH", params={"id": f"eq.{lead_id}"}, payload=payload)
+        return True, "Lead conversion linked."
+    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+        return False, f"Could not link lead conversion: {exc}"
