@@ -116,8 +116,9 @@ def setup_project_routes(app: Any) -> None:
         narrative: str = "",
         tech_stack: str = "",
         image_url: str = "",
-        complexity: str = "0",
-        satisfaction: str = "0",
+        github_url: str = "",
+        live_url: str = "",
+        image_alt: str = "",
         featured: str = "",
         published: str = "",
     ) -> Any:
@@ -131,8 +132,9 @@ def setup_project_routes(app: Any) -> None:
             narrative=narrative,
             tech_stack=tech_stack,
             image_url=image_url,
-            complexity=complexity,
-            satisfaction=satisfaction,
+            github_url=github_url,
+            live_url=live_url,
+            image_alt=image_alt,
             featured=bool(featured),
             published=bool(published),
         )

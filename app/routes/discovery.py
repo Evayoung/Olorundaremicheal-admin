@@ -17,6 +17,7 @@ from app.infrastructure.discovery_repository import (
     create_discovery_link,
     default_discovery_questions,
     delete_discovery_link,
+    find_discovery_by_source_lead,
     get_discovery_by_token,
     get_discovery_request,
     mark_discovery_reviewed,
@@ -97,6 +98,40 @@ def setup_discovery_routes(app: Any) -> None:
         questions_json: str = "[]",
         source_lead_id: str = "",
     ):
+        if not parent_discovery_id and source_lead_id:
+            from uuid import UUID
+            try:
+                UUID(source_lead_id)
+            except (ValueError, TypeError, AttributeError):
+                pass
+            else:
+                from app.infrastructure.lead_repository import get_lead
+                source_lead = get_lead(source_lead_id)
+                existing_discovery_id = str((source_lead or {}).get("linked_discovery_id") or "")
+                try:
+                    UUID(existing_discovery_id)
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                else:
+                    target = f"/discovery/admin/{existing_discovery_id}"
+                    if req.headers.get("HX-Request", "").lower() == "true":
+                        return Response("", headers={"HX-Redirect": target})
+                    return RedirectResponse(target, status_code=303)
+                # A prior create may have persisted the discovery row but failed
+                # before the lead backlink was written. Recover it before retrying.
+                existing = find_discovery_by_source_lead(source_lead_id)
+                existing_discovery_id = str((existing or {}).get("id") or "")
+                try:
+                    UUID(existing_discovery_id)
+                except (ValueError, TypeError, AttributeError):
+                    pass
+                else:
+                    from app.infrastructure.lead_repository import link_lead_conversion
+                    link_lead_conversion(source_lead_id, discovery_id=existing_discovery_id)
+                    target = f"/discovery/admin/{existing_discovery_id}"
+                    if req.headers.get("HX-Request", "").lower() == "true":
+                        return Response("", headers={"HX-Redirect": target})
+                    return RedirectResponse(target, status_code=303)
         try:
             questions = json.loads(questions_json)
         except (json.JSONDecodeError, TypeError):
@@ -115,6 +150,7 @@ def setup_discovery_routes(app: Any) -> None:
             questions=questions,
             actor_email=session.get("admin_login_email", ""),
             base_url=str(req.base_url).rstrip("/") if req.url.hostname in {"localhost", "127.0.0.1", "::1"} else "",
+            source_lead_id=source_lead_id if source_lead_id else "",
         )
         if not success or not item:
             return Div(message, cls="alert alert-warning py-2 mb-0", role="alert")
@@ -261,8 +297,13 @@ def setup_discovery_routes(app: Any) -> None:
             deposit_percent="50",
             valid_until=(date.today() + timedelta(days=30)).isoformat(),
             due_date="",
+            source_lead_id=str(item.get("source_lead_id") or ""),
         )
         if save_res.success and save_res.deal_id:
+            source_lead_id = str(item.get("source_lead_id") or "")
+            if source_lead_id:
+                from app.infrastructure.lead_repository import link_lead_conversion
+                link_lead_conversion(source_lead_id, deal_id=save_res.deal_id)
             return Response("", status_code=200, headers={"HX-Redirect": f"/deals/{save_res.deal_id}"})
         return Div(save_res.message, cls="alert alert-warning py-2 mb-0", role="alert")
 

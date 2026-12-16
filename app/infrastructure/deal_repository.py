@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from uuid import UUID
 
 from app.config import settings
 from app.domain.deal_content import serialize_document_sections
@@ -197,6 +198,31 @@ def _rest_request(
         return json.loads(raw.decode("utf-8"))
 
 
+def find_deal_id_by_source_lead(source_lead_id: str) -> str:
+    """Recover an existing deal if its lead backlink update previously failed."""
+    if not source_lead_id or not service_role_is_configured():
+        return ""
+    try:
+        UUID(source_lead_id)
+    except (ValueError, TypeError, AttributeError):
+        return ""
+    try:
+        rows = _rest_request(
+            "GET",
+            "client_deals",
+            params={
+                "select": "id",
+                "source_lead_id": f"eq.{source_lead_id}",
+                "order": "created_at.asc",
+                "limit": "1",
+            },
+        )
+        return str(rows[0].get("id") or "") if rows else ""
+    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+        # This column is optional until migration 021 is applied.
+        return ""
+
+
 def _line_items_to_text(items: list[dict[str, object]]) -> str:
     lines: list[str] = []
     for item in items:
@@ -272,24 +298,25 @@ def _deal_from_supabase(row: dict[str, object]) -> AdminDeal:
         latest_document=latest,
         source_entry_id=str(row.get("source_entry_id") or ""),
         source_kind=str(row.get("source_kind") or "manual"),
+        source_lead_id=str(row.get("source_lead_id") or ""),
     )
 
 
-def _load_supabase_deals() -> tuple[AdminDeal, ...]:
-    rows = _rest_request(
-        "GET",
-        "client_deals",
-        params={
-            "select": (
-                "id,client_name,client_email,client_phone,company,project_title,service_type,stage,summary,"
-                "background_text,scope_notes,option_notes_text,tech_stack,timeline_text,payment_terms,exclusions_text,closing_note,"
-                "sections_json,source_kind,source_entry_id,"
-                "amount_ngn,deposit_percent,updated_at,"
-                "client_documents(id,kind,status,title,document_number,public_token,total_amount,valid_until,due_date,updated_at,line_items,payment_account_id,summary,payment_terms,sections_json)"
-            ),
-            "order": "updated_at.desc",
-        },
+def _load_supabase_deals(*, include_source_lead: bool = True) -> tuple[AdminDeal, ...]:
+    columns = (
+        "id,client_name,client_email,client_phone,company,project_title,service_type,stage,summary,"
+        "background_text,scope_notes,option_notes_text,tech_stack,timeline_text,payment_terms,exclusions_text,closing_note,"
+        "sections_json,source_kind,source_entry_id,amount_ngn,deposit_percent,updated_at,"
+        "client_documents(id,kind,status,title,document_number,public_token,total_amount,valid_until,due_date,updated_at,line_items,payment_account_id,summary,payment_terms,sections_json)"
     )
+    if include_source_lead:
+        columns = columns.replace("source_entry_id,amount_ngn", "source_entry_id,source_lead_id,amount_ngn")
+    try:
+        rows = _rest_request("GET", "client_deals", params={"select": columns, "order": "updated_at.desc"})
+    except HTTPError as exc:
+        if include_source_lead and exc.code == 400:
+            return _load_supabase_deals(include_source_lead=False)
+        raise
     if not isinstance(rows, list):
         return ()
     return tuple(_deal_from_supabase(row) for row in rows)
@@ -845,6 +872,7 @@ def save_deal_document(
     invoice_payment_terms: str = "",
     source_submission_id: str = "",
     source_submission_kind: str = "",
+    source_lead_id: str = "",
 ) -> DealSaveResult:
     if not client_name.strip() or not client_email.strip() or not project_title.strip() or not document_title.strip():
         return DealSaveResult(
@@ -909,24 +937,33 @@ def save_deal_document(
             return DealSaveResult(False, "warning", "Choose a valid source inquiry type.", "Validation")
         deal_payload["source_kind"] = source_submission_kind
         deal_payload["source_entry_id"] = source_submission_id.strip()
+    if source_lead_id.strip():
+        try:
+            UUID(source_lead_id.strip())
+        except (ValueError, TypeError, AttributeError):
+            return DealSaveResult(False, "warning", "Invalid source lead identifier.", "Validation")
+        deal_payload["source_lead_id"] = source_lead_id.strip()
 
     try:
         saved_deal_id = deal_id.strip()
-        if saved_deal_id:
-            rows = _rest_request(
-                "PATCH",
-                "client_deals",
-                params={"id": f"eq.{saved_deal_id}"},
-                payload=deal_payload,
-                prefer="return=representation",
-            )
-        else:
-            rows = _rest_request(
-                "POST",
-                "client_deals",
-                payload=deal_payload,
-                prefer="return=representation",
-            )
+        def write_deal_row():
+            if saved_deal_id:
+                return _rest_request(
+                    "PATCH", "client_deals", params={"id": f"eq.{saved_deal_id}"},
+                    payload=deal_payload, prefer="return=representation",
+                )
+            return _rest_request("POST", "client_deals", payload=deal_payload, prefer="return=representation")
+
+        try:
+            rows = write_deal_row()
+        except HTTPError as exc:
+            details = exc.read().decode("utf-8", errors="ignore")
+            missing_backlink_column = "source_lead_id" in details and ("column" in details.lower() or "schema cache" in details.lower())
+            if "source_lead_id" not in deal_payload or exc.code != 400 or not missing_backlink_column:
+                raise
+            # Keep deal creation available while the additive backlink migration is pending.
+            deal_payload.pop("source_lead_id", None)
+            rows = write_deal_row()
         row = rows[0] if isinstance(rows, list) and rows else None
         if not row or "id" not in row:
             return DealSaveResult(False, "danger", "Supabase did not return the saved deal record.", "Supabase")
@@ -1052,21 +1089,18 @@ def get_deal_with_documents(deal_id: str) -> AdminDeal | None:
     if not (supabase_is_configured() and service_role_is_configured()):
         return get_deal(deal_id)
     try:
-        rows = _rest_request(
-            "GET",
-            "client_deals",
-            params={
-                "select": (
-                    "id,client_name,client_email,client_phone,company,project_title,service_type,stage,summary,"
-                    "background_text,scope_notes,option_notes_text,tech_stack,timeline_text,payment_terms,exclusions_text,closing_note,"
-                    "sections_json,"
-                    "amount_ngn,deposit_percent,updated_at,"
-                    "client_documents(id,kind,status,title,document_number,public_token,total_amount,valid_until,due_date,updated_at,line_items,payment_account_id,summary,payment_terms,sections_json)"
-                ),
-                "id": f"eq.{deal_id}",
-                "limit": "1",
-            },
+        detail_select = (
+            "id,client_name,client_email,client_phone,company,project_title,service_type,stage,summary,"
+            "background_text,scope_notes,option_notes_text,tech_stack,timeline_text,payment_terms,exclusions_text,closing_note,"
+            "sections_json,source_lead_id,amount_ngn,deposit_percent,updated_at,"
+            "client_documents(id,kind,status,title,document_number,public_token,total_amount,valid_until,due_date,updated_at,line_items,payment_account_id,summary,payment_terms,sections_json)"
         )
+        try:
+            rows = _rest_request("GET", "client_deals", params={"select": detail_select, "id": f"eq.{deal_id}", "limit": "1"})
+        except HTTPError as exc:
+            if exc.code != 400:
+                raise
+            rows = _rest_request("GET", "client_deals", params={"select": detail_select.replace("source_lead_id,", ""), "id": f"eq.{deal_id}", "limit": "1"})
         if isinstance(rows, list) and rows:
             return _deal_from_supabase(rows[0])
     except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
@@ -1232,6 +1266,7 @@ def save_quick_document(
     invoice_payment_terms: str = "",
     source_submission_id: str = "",
     source_submission_kind: str = "",
+    source_lead_id: str = "",
 ) -> DealSaveResult:
     """Create a proposal, quote, or invoice without requiring a full pipeline workflow."""
 
@@ -1279,5 +1314,6 @@ def save_quick_document(
         invoice_payment_terms=invoice_payment_terms,
         source_submission_id=source_submission_id,
         source_submission_kind=source_submission_kind,
+        source_lead_id=source_lead_id,
     )
     return result

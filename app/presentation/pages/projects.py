@@ -5,7 +5,7 @@ from __future__ import annotations
 from urllib.parse import urlencode
 
 from fasthtml.common import A, Button, Div, Fieldset, Form, H2, H3, Img, Input, Label, Option, P, Select, Span, Strong
-from faststrap import Badge, Card, Col, EmptyState, FormSection, Fx, Icon, Modal, Progress, Row, SEO, Spinner, StatusBadge
+from faststrap import Badge, Card, Col, EmptyState, FormSection, Fx, Icon, Modal, Row, SEO, Spinner, StatusBadge
 
 from app.config import settings
 from app.infrastructure.project_repository import (
@@ -18,6 +18,14 @@ from app.infrastructure.supabase_client import service_role_is_configured
 from app.presentation.page_helpers import SectionWrap, action_group, action_link, floating_field, loading_action_button, search_filter_bar, status_alert, summary_card, textarea_field
 from app.presentation.media_picker import media_picker_field
 from app.presentation.shell import brand_profile, page_frame, public_site_url
+
+
+def _project_image_url(image: str) -> str:
+    if not image:
+        return f"{public_site_url(brand_profile()).rstrip('/')}/assets/images/hero-bg.jpg"
+    if image.startswith(("http://", "https://")):
+        return image
+    return f"{public_site_url(brand_profile()).rstrip('/')}/{image.lstrip('/')}"
 
 
 def project_save_status_fragment(title: str, message: str, tone: str = "info", slug: str = "", *, published: bool = False) -> Div:
@@ -58,7 +66,6 @@ def _project_card(project, *, category: str, featured_only: bool, search: str, s
         Div(*[Badge(item, variant="secondary", cls="me-1") for item in project.tech], cls="admin-tech-row"),
         Div(
             Span(project.slug, cls="admin-project-meta"),
-            Span(f"Complexity {project.complexity}%", cls="admin-project-meta"),
             cls="d-flex justify-content-between flex-wrap gap-2 mt-3",
         ),
         cls="admin-project-card-body",
@@ -111,8 +118,8 @@ def _quick_preview_modal(project) -> Modal:
             # Hero Image Banner
             Div(
                 Img(
-                    src=project.image or "/assets/images/hero-bg.jpg",
-                    alt=project.title,
+                    src=_project_image_url(project.image),
+                    alt=project.image_alt or project.title,
                     cls="admin-hero-preview-img rounded-top",
                     width=1200,
                     height=750,
@@ -129,28 +136,6 @@ def _quick_preview_modal(project) -> Modal:
                 ),
                 H2(project.title, cls="admin-section-title mb-2 fs-3"),
                 P(project.summary, cls="admin-module-copy mb-4 fs-6"),
-                # Score Signals Progress Bars
-                Row(
-                    Col(
-                        Div(
-                            Div(Span("Complexity Score", cls="admin-field-label fw-bold"), Strong(f"{project.complexity}%"), cls="d-flex justify-content-between mb-1"),
-                            Progress(value=project.complexity, variant="info", height="10px"),
-                            cls="admin-detail-block p-3",
-                        ),
-                        span=12,
-                        md=6,
-                    ),
-                    Col(
-                        Div(
-                            Div(Span("Satisfaction Rating", cls="admin-field-label fw-bold"), Strong(f"{project.satisfaction}%"), cls="d-flex justify-content-between mb-1"),
-                            Progress(value=project.satisfaction, variant="success", height="10px"),
-                            cls="admin-detail-block p-3 mt-3 mt-md-0",
-                        ),
-                        span=12,
-                        md=6,
-                    ),
-                    cls="g-3 mb-4",
-                ),
                 Div(
                     Span("Tech Stack & Architecture", cls="admin-field-label mb-2 d-block fw-bold"),
                     Div(*[Badge(item, variant="secondary", cls="me-1 fs-6 p-2") for item in project.tech], cls="d-flex flex-wrap gap-1 mb-4"),
@@ -249,20 +234,18 @@ def _editor_form(selected, *, category: str, featured_only: bool, search: str) -
         ),
         FormSection(
             media_picker_field("Project image", "image_url", selected.image if selected else ""),
+            floating_field("Image description (alt text)", "image_alt", selected.image_alt if selected else "", placeholder="Describe what the project image shows"),
             textarea_field("Summary", "summary", selected.summary if selected else "", rows=3, required=True, placeholder="Short public-facing project summary"),
             textarea_field("Narrative", "narrative", selected.narrative if selected else "", rows=6, required=True, placeholder="Longer case-study narrative"),
             floating_field("Tech Stack", "tech_stack", ", ".join(selected.tech) if selected else "", placeholder="Python, FastAPI, PostgreSQL"),
+            floating_field("GitHub repository URL", "github_url", selected.github_url if selected else "", input_type="url", placeholder="https://github.com/owner/project"),
+            floating_field("Live demo URL", "live_url", selected.live_url if selected else "", input_type="url", placeholder="https://example.com"),
             title="Public story and media",
             description="",
             divider=False,
             cls="admin-form-section",
         ),
         FormSection(
-            Row(
-                Col(floating_field("Complexity", "complexity", str(selected.complexity) if selected else "0", input_type="number", placeholder="0-100"), span=12, md=6),
-                Col(floating_field("Satisfaction", "satisfaction", str(selected.satisfaction) if selected else "0", input_type="number", placeholder="0-100"), span=12, md=6, cls="mt-3 mt-md-0"),
-                cls="g-3",
-            ),
             Div(
                 Div(
                     Input(
@@ -282,7 +265,7 @@ def _editor_form(selected, *, category: str, featured_only: bool, search: str) -
                 P("Upload a new image; the picker above selects an existing one.", cls="admin-module-copy mt-2 mb-0"),
                 cls="admin-detail-block",
             ),
-            title="Image and project metrics",
+            title="Image upload",
             description="",
             divider=False,
             cls="admin-form-section",
@@ -295,7 +278,7 @@ def _editor_form(selected, *, category: str, featured_only: bool, search: str) -
                     cls="admin-check-row",
                 ),
                 Label(
-                    Input(type="checkbox", name="published", checked=(selected.published if selected else True), cls="form-check-input admin-check-input"),
+                    Input(type="checkbox", name="published", checked=(selected.published if selected else False), cls="form-check-input admin-check-input"),
                     Span("Published and visible publicly", cls="admin-check-label"),
                     cls="admin-check-row",
                 ),
@@ -650,8 +633,8 @@ def project_edit_page(*, slug: str = "", category: str = "all", featured: str = 
             Div(
                 Div(
                     Img(
-                        src=selected.image or "/assets/images/hero-bg.jpg",
-                        alt=selected.title,
+                        src=_project_image_url(selected.image),
+                        alt=selected.image_alt or selected.title,
                         cls="admin-hero-preview-img rounded-top",
                         width=1200,
                         height=750,
@@ -668,21 +651,6 @@ def project_edit_page(*, slug: str = "", category: str = "all", featured: str = 
                     ),
                     H3(selected.title, cls="admin-section-title mb-2"),
                     P(selected.summary, cls="admin-module-copy mb-4"),
-                    # Score Signal Progress Bars
-                    Div(
-                        H3("Score Signals", cls="admin-subsection-title mb-3"),
-                        Div(
-                            Div(Span("Complexity", cls="admin-field-label"), Strong(f"{selected.complexity}%"), cls="d-flex justify-content-between mb-1"),
-                            Progress(value=selected.complexity, variant="info", height="8px"),
-                            cls="mb-3",
-                        ),
-                        Div(
-                            Div(Span("Satisfaction", cls="admin-field-label"), Strong(f"{selected.satisfaction}%"), cls="d-flex justify-content-between mb-1"),
-                            Progress(value=selected.satisfaction, variant="success", height="8px"),
-                            cls="mb-3",
-                        ),
-                        cls="admin-detail-block p-3 mb-4",
-                    ),
                     # Metadata Compact Badges
                     Div(
                         H3("Content Metadata", cls="admin-subsection-title mb-2"),

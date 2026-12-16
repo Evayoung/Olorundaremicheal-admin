@@ -154,6 +154,7 @@ def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", pr
             "company": parent.get("company", ""),
             "project_title": f"{base_title} — Follow-Up (Round {next_round})",
             "track": parent.get("track", "general"),
+            "source_lead_id": parent.get("source_lead_id", ""),
         }
     else:
         next_round = 1
@@ -197,7 +198,7 @@ def discovery_editor_page(*, record: dict | None = None, parent_id: str = "", pr
                 Form(
                     Input("_csrf", input_type="hidden", value=csrf_token),
                     Input("parent_discovery_id", input_type="hidden", value=parent_id) if parent else "",
-                    Input("source_lead_id", input_type="hidden", value=(prefill or {}).get("source_lead_id", "")),
+                    Input("source_lead_id", input_type="hidden", value=item.get("source_lead_id", (prefill or {}).get("source_lead_id", ""))),
                     Div(
                         Input("client_name", label="Client name", required=True, maxlength="120", autocomplete="name", value=item.get("client_name", ""), disabled=disabled),
                         Input("client_email", input_type="email", label="Client email", required=True, maxlength="254", autocomplete="email", value=item.get("client_email", ""), disabled=disabled),
@@ -354,6 +355,8 @@ def discovery_detail_page(record_id: str, *, message: str = "", tone: str = "inf
         actions.append(Form(Input("record_id", input_type="hidden", value=record_id), Button("Mark reviewed", type="submit", variant="secondary", size="sm", cls="admin-muted-btn"), action="/discovery/admin/review", method="post", hx_post="/discovery/admin/review", hx_target="#discovery-admin-feedback", hx_swap="innerHTML"))
 
     thread = list_discovery_thread(record_id)
+    source_lead_id = str(item.get("source_lead_id") or "")
+    source_lead = A("Open source lead", href=f"/leads/{source_lead_id}", cls="btn btn-sm admin-muted-btn") if source_lead_id else P("Created directly, without a source lead.", cls="admin-module-copy small mb-0")
     thread_card = ""
     if len(thread) > 1:
         thread_items = []
@@ -382,6 +385,11 @@ def discovery_detail_page(record_id: str, *, message: str = "", tone: str = "inf
 
     overview = Div(
         thread_card,
+        Card(
+            H2("Source", cls="admin-section-title mb-2"),
+            source_lead,
+            cls="admin-surface-card mb-3",
+        ),
         Card(
             Div(
                 P("Private link", cls="discovery-answer-label mb-1"),

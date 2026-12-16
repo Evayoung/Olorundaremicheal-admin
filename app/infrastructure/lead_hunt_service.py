@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 
 _USER_AGENT = "NeoAdminSignalHunter/1.0"
 _MAX_HTML_BYTES = 250_000
+_PROJECT_WORK_RE = re.compile(r"\b(contract(?:or|ing)?|freelance|consult(?:ant|ing)|fractional|project[- ]based|fixed[- ]term|temporary)\b", re.I)
 
 
 def _public_http_url(value: str) -> tuple[str, tuple[str, ...]]:
@@ -49,10 +50,10 @@ def _public_http_url(value: str) -> tuple[str, tuple[str, ...]]:
     return url, tuple(str(address) for address in addresses)
 
 
-def _fetch_public_website(value: str) -> tuple[str, bytes]:
+def _fetch_public_website(value: str, *, timeout: float = 5, max_redirects: int = 1) -> tuple[str, bytes]:
     """Fetch a bounded page while pinning the socket to its validated public IP."""
     current_url = value
-    for _ in range(6):
+    for _ in range(max_redirects + 1):
         current_url, addresses = _public_http_url(current_url)
         last_error: Exception | None = None
         for address in addresses:
@@ -63,7 +64,7 @@ def _fetch_public_website(value: str) -> tuple[str, bytes]:
                 # using a backend fixed to this already-validated address.
                 transport._pool.close()
                 transport._pool = httpcore.ConnectionPool(network_backend=backend)
-                with httpx.Client(timeout=10, follow_redirects=False, trust_env=False, transport=transport) as client:
+                with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False, transport=transport) as client:
                     with client.stream("GET", current_url, headers={"User-Agent": _USER_AGENT}) as response:
                         if response.is_redirect:
                             location = response.headers.get("location")
@@ -84,7 +85,7 @@ def _fetch_public_website(value: str) -> tuple[str, bytes]:
             if last_error:
                 raise last_error
             raise ValueError("No public website address was available")
-    raise ValueError("Website redirected too many times")
+    raise ValueError("Website redirected more than the allowed number of times")
 
 
 class _PinnedNetworkBackend(httpcore.NetworkBackend):
@@ -118,6 +119,11 @@ def _external_key(source_type: str, unique_part: str) -> str:
     return f"{source_type}_{digest}"
 
 
+def _is_project_work(text: str) -> bool:
+    """Keep employment feeds focused on explicit external or temporary engagements."""
+    return bool(_PROJECT_WORK_RE.search(text or ""))
+
+
 def _fetch_json(url: str, *, method: str = "GET", payload: dict | None = None, headers: dict[str, str] | None = None, timeout: int = 15) -> Any:
     hdrs = {"User-Agent": _USER_AGENT, "Accept": "application/json"}
     if headers:
@@ -138,11 +144,10 @@ def analyze_website_signals(website: str, *, rating: float | None = None, review
     url = (website or "").strip()
 
     if not url:
-        score += 45
         signals.append({
             "type": "NO_WEBSITE",
-            "label": "No website listed",
-            "evidence": "Prospect has no dedicated website URL on file.",
+            "label": "No website URL recorded",
+            "evidence": "No website URL was supplied; this is missing information, not a measured website defect.",
         })
     else:
         try:
@@ -168,22 +173,32 @@ def analyze_website_signals(website: str, *, rating: float | None = None, review
                     "label": "Missing mobile viewport",
                     "evidence": "No <meta name='viewport'> tag detected; likely poor mobile experience.",
                 })
-            lower_html = html.lower()
-            has_whatsapp_or_booking = any(tok in lower_html for tok in ("wa.me/", "whatsapp", "calendly", "book now", "booking", "schedule"))
-            if not has_whatsapp_or_booking:
+            cta_terms = re.compile(r"\b(contact|book|schedule|appointment|consultation|whatsapp|call us|get in touch)\b", re.I)
+            action_terms = re.compile(r"(wa\.me/|whatsapp|calendly|booking|appointment|contact)", re.I)
+            has_contact_action = False
+            for node in soup.find_all(["a", "button", "form"]):
+                text = node.get_text(" ", strip=True)
+                action = str(node.get("href") or node.get("action") or "").strip()
+                actionable = bool(action) or (node.name == "form" and bool(node.find(["button", "input"])))
+                if actionable and (cta_terms.search(text) or action_terms.search(action)):
+                    has_contact_action = True
+                    break
+            if not has_contact_action:
                 score += 15
                 signals.append({
                     "type": "NO_CONVERSION_CTA",
-                    "label": "No booking / WhatsApp CTA",
-                    "evidence": "No obvious WhatsApp chat or online booking/scheduling call-to-action found.",
+                    "label": "No clear contact action detected",
+                    "evidence": "No linked contact, booking, or WhatsApp action was detected in the fetched HTML; review manually, since some sites render actions with JavaScript.",
                 })
             text_len = len(soup.get_text(" ", strip=True))
-            if text_len < 250:
-                score += 15
+            # Sparse initial HTML is not enough to call a site thin: client-rendered
+            # applications often place most visible copy behind JavaScript.
+            if text_len < 250 and not soup.find("script"):
+                score += 8
                 signals.append({
                     "type": "THIN_SITE",
-                    "label": "Minimal or placeholder site",
-                    "evidence": f"Page contains only {text_len} characters of visible copy.",
+                    "label": "Limited text in initial HTML",
+                    "evidence": f"Only {text_len} characters of text were present in the fetched HTML. This may miss content rendered after JavaScript runs; review manually.",
                 })
         except (HTTPError, URLError, TimeoutError, ValueError, OSError, httpx.HTTPError) as exc:
             score += 35
@@ -221,13 +236,16 @@ def hunt_remotive(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
         data = _fetch_json(url)
         jobs = data.get("jobs") or []
         leads = []
-        for job in jobs[:limit]:
+        for job in jobs:
+            if len(leads) >= limit:
+                break
             company = str(job.get("company_name") or "Remote Company").strip()
             title = str(job.get("title") or "Software Role").strip()
             job_url = str(job.get("url") or "").strip()
             loc = str(job.get("candidate_required_location") or "Remote / Global").strip()
             job_type = str(job.get("job_type") or "remote").strip()
-            score = 72 if any(k in title.lower() for k in ("contract", "freelance", "ai", "fastapi", "python", "full")) else 58
+            if not _is_project_work(f"{title} {job_type}"):
+                continue
             leads.append({
                 "source_type": "remotive",
                 "external_key": _external_key("remotive", str(job.get("id") or job_url or f"{company}:{title}")),
@@ -239,15 +257,15 @@ def hunt_remotive(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
                 "source_url": job_url,
                 "location": loc,
                 "category": f"{title} ({job_type})",
-                "signal_score": score,
+                "signal_score": 0,
                 "signals": [{
                     "type": "HIRING_SIGNAL",
-                    "label": "Active Remote Hiring",
+                    "label": "Explicit contract / freelance listing",
                     "evidence": f"{title} at {company} ({loc}) — {job_type}.",
                 }],
                 "notes": f"Salary/Tags: {job.get('salary') or 'Not listed'}",
             })
-        return True, f"Fetched {len(leads)} remote opportunities from Remotive.", leads
+        return True, f"Fetched {len(leads)} explicit contract/freelance opportunities from Remotive.", leads
     except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"Remotive could not be reached: {exc}", []
 
@@ -261,9 +279,14 @@ def hunt_remoteok(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
         if q:
             items = [x for x in items if q in f"{x.get('position', '')} {x.get('company', '')} {' '.join(x.get('tags') or [])}".lower()]
         leads = []
-        for item in items[:limit]:
+        for item in items:
+            if len(leads) >= limit:
+                break
             company = str(item.get("company") or "RemoteOK Company").strip()
             pos = str(item.get("position") or "Developer").strip()
+            tags = " ".join(item.get("tags") or [])
+            if not _is_project_work(f"{pos} {tags}"):
+                continue
             item_url = str(item.get("url") or "").strip()
             loc = str(item.get("location") or "Worldwide").strip()
             leads.append({
@@ -277,15 +300,15 @@ def hunt_remoteok(query: str = "python", *, limit: int = 12) -> tuple[bool, str,
                 "source_url": item_url,
                 "location": loc,
                 "category": pos,
-                "signal_score": 68,
+                "signal_score": 0,
                 "signals": [{
                     "type": "HIRING_SIGNAL",
-                    "label": "RemoteOK Listing",
+                    "label": "Explicit contract / freelance listing",
                     "evidence": f"{pos} at {company} ({loc}).",
                 }],
                 "notes": f"Tags: {', '.join((item.get('tags') or [])[:6])}",
             })
-        return True, f"Fetched {len(leads)} listings from RemoteOK.", leads
+        return True, f"Fetched {len(leads)} explicit contract/freelance listings from RemoteOK.", leads
     except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"RemoteOK could not be reached: {exc}", []
 
@@ -297,27 +320,30 @@ def hunt_hn_freelance(query: str = "freelance", *, limit: int = 12) -> tuple[boo
         data = _fetch_json(url)
         hits = data.get("hits") or []
         leads = []
-        for hit in hits[:limit]:
+        for hit in hits:
+            if len(leads) >= limit:
+                break
             author = str(hit.get("author") or "HN Founder").strip()
             text = BeautifulSoup(str(hit.get("comment_text") or ""), "html.parser").get_text(" ", strip=True)
+            if not _is_project_work(text):
+                continue
             obj_id = str(hit.get("objectID") or "")
             hn_url = f"https://news.ycombinator.com/item?id={obj_id}" if obj_id else ""
-            email_match = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
             leads.append({
                 "source_type": "hn_freelance",
                 "external_key": _external_key("hn_freelance", obj_id or text[:80]),
                 "business_name": f"HN Post by {author}",
                 "contact_name": author,
-                "email": email_match.group(0) if email_match else "",
+                "email": "",
                 "phone": "",
                 "website": "",
                 "source_url": hn_url,
                 "location": "Remote / Startup",
                 "category": "Founder / Hiring Comment",
-                "signal_score": 76 if email_match else 62,
+                "signal_score": 0,
                 "signals": [{
                     "type": "HIRING_SIGNAL",
-                    "label": "Hacker News Intent",
+                    "label": "Public contract / freelance request",
                     "evidence": text[:240],
                 }],
                 "notes": text[:600],
@@ -351,11 +377,11 @@ def hunt_github_help(query: str = "fastapi", *, limit: int = 12) -> tuple[bool, 
                 "source_url": html_url,
                 "location": "Global / Open Source",
                 "category": str(repo.get("language") or "Software"),
-                "signal_score": 55,
+                "signal_score": 0,
                 "signals": [{
                     "type": "GITHUB_SIGNAL",
-                    "label": "Active Repo / Needs Help",
-                    "evidence": desc[:220] or f"Updated repo {full_name}",
+                    "label": "Public repository; buying intent unverified",
+                    "evidence": desc[:220] or f"Repository: {full_name}. Review its own issues and funding before considering outreach.",
                 }],
                 "notes": desc[:500],
             })
@@ -377,6 +403,9 @@ def hunt_google_places(query: str, location: str = "", *, limit: int = 12) -> tu
         "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.websiteUri,places.googleMapsUri,places.rating,places.userRatingCount,places.primaryTypeDisplayName",
     }
     try:
+        # Each website scan is a blocking outbound fetch with redirect checks.
+        # Bound per-request work so a Places hunt stays within serverless limits.
+        limit = min(4, max(1, limit))
         data = _fetch_json(url, method="POST", payload={"textQuery": text_query, "maxResultCount": min(20, max(5, limit))}, headers=headers)
         places = data.get("places") or []
         leads = []
@@ -401,7 +430,10 @@ def hunt_google_places(query: str, location: str = "", *, limit: int = 12) -> tu
                 "signals": signals,
                 "notes": f"Google rating: {rating or '-'} ({rev_count or 0} reviews)",
             })
-        return True, f"Fetched and scored {len(leads)} businesses from Google Places.", leads
+        message = f"Fetched and scored {len(leads)} businesses from Google Places."
+        if len(places) > limit:
+            message += " Limited to four per hunt to keep website checks within request time limits."
+        return True, message, leads
     except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError, TypeError) as exc:
         return False, f"Google Places API error: {exc}", []
 

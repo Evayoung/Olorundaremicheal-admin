@@ -175,6 +175,7 @@ def deal_overview_page(*, deal_id: str = "", view: str = "overview") -> tuple:
                     cls="d-flex align-items-center gap-2 flex-wrap",
                 ),
                 _workflow_pipeline(selected),
+                A("Open source lead", href=f"/leads/{selected.source_lead_id}", cls="btn btn-sm admin-muted-btn mt-2") if selected.source_lead_id else P("Created directly, without a source lead.", cls="admin-module-copy small mt-2 mb-0"),
                 cls="deal-detail-header mb-3",
             ),
             nav_pills,

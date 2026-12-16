@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from app.config import settings
@@ -73,6 +73,9 @@ def _project_from_supabase(item: dict) -> AdminProject:
         featured=bool(item.get("featured")),
         published=bool(item.get("published")),
         source="supabase",
+        github_url=item.get("github_url") or "",
+        live_url=item.get("live_url") or "",
+        image_alt=item.get("image_alt") or "",
     )
 
 
@@ -81,7 +84,7 @@ def _load_supabase_projects() -> tuple[AdminProject, ...]:
         "GET",
         "projects",
         params={
-            "select": "slug,title,category,summary,narrative,image_url,complexity,satisfaction,featured,published,sort_order,project_tech_stack(label,sort_order)",
+            "select": "slug,title,category,summary,narrative,image_url,github_url,live_url,image_alt,complexity,satisfaction,featured,published,sort_order,project_tech_stack(label,sort_order)",
             "order": "sort_order.asc",
         },
         use_service_role=True,
@@ -153,6 +156,16 @@ def _parse_tech_stack(raw: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+def _is_http_url(value: str) -> bool:
+    if any(character.isspace() for character in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        return parsed.scheme in {"http", "https"} and bool(parsed.hostname) and parsed.username is None and parsed.password is None
+    except ValueError:
+        return False
+
+
 def save_project(
     *,
     original_slug: str,
@@ -163,11 +176,12 @@ def save_project(
     narrative: str,
     tech_stack: str,
     image_url: str,
-    complexity: str,
-    satisfaction: str,
     featured: bool,
     published: bool,
     category_custom: str = "",
+    github_url: str = "",
+    live_url: str = "",
+    image_alt: str = "",
 ) -> ProjectSaveResult:
     resolved_category = (category_custom.strip() or category.strip()).strip()
     if not slug.strip() or not title.strip() or not resolved_category or not summary.strip() or not narrative.strip():
@@ -187,14 +201,17 @@ def save_project(
             slug=slug.strip(),
         )
 
-    try:
-        complexity_value = max(0, min(100, int(complexity or "0")))
-        satisfaction_value = max(0, min(100, int(satisfaction or "0")))
-    except ValueError:
+    urls = {"GitHub URL": github_url.strip(), "Live demo URL": live_url.strip()}
+    invalid_urls = [
+        label
+        for label, value in urls.items()
+        if value and not _is_http_url(value)
+    ]
+    if invalid_urls:
         return ProjectSaveResult(
             success=False,
             tone="warning",
-            message="Complexity and satisfaction must be whole numbers between 0 and 100.",
+            message=f"{', '.join(invalid_urls)} must be a full http:// or https:// URL.",
             source="Validation",
         )
 
@@ -206,8 +223,9 @@ def save_project(
         "summary": summary.strip(),
         "narrative": narrative.strip(),
         "image_url": image_url.strip(),
-        "complexity": complexity_value,
-        "satisfaction": satisfaction_value,
+        "github_url": github_url.strip(),
+        "live_url": live_url.strip(),
+        "image_alt": image_alt.strip() or title.strip(),
         "featured": featured,
         "published": published,
         "published_at": None,

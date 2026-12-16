@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from uuid import UUID
 
 from app.config import settings
 from app.infrastructure.audit_repository import record_audit_event
@@ -206,7 +207,7 @@ def _parse_expiry(value: str) -> str | None:
     return datetime.combine(parsed, time.max, tzinfo=timezone.utc).isoformat()
 
 
-def create_discovery_link(*, client_name: str, client_email: str, company: str, project_title: str, track: str, expires_on: str, purpose: str = "", intro_note: str = "", closing_note: str = "", parent_discovery_id: str = "", questions=None, actor_email: str = "", base_url: str = "") -> tuple[bool, str, dict | None]:
+def create_discovery_link(*, client_name: str, client_email: str, company: str, project_title: str, track: str, expires_on: str, purpose: str = "", intro_note: str = "", closing_note: str = "", parent_discovery_id: str = "", questions=None, actor_email: str = "", base_url: str = "", source_lead_id: str = "") -> tuple[bool, str, dict | None]:
     if not service_role_is_configured():
         return False, "Supabase service role configuration is required to create a discovery link.", None
     clean_name = client_name.strip()[:120]
@@ -259,6 +260,12 @@ def create_discovery_link(*, client_name: str, client_email: str, company: str, 
             "status": "active",
             "expires_at": expiry,
         }
+        if source_lead_id:
+            try:
+                UUID(source_lead_id)
+            except (ValueError, TypeError, AttributeError):
+                return False, "Invalid source lead identifier.", None
+            payload["source_lead_id"] = source_lead_id
         if clean_parent:
             payload["parent_discovery_id"] = clean_parent
             payload["round_number"] = round_number
@@ -266,7 +273,7 @@ def create_discovery_link(*, client_name: str, client_email: str, company: str, 
             rows = _request("POST", payload=payload)
         except HTTPError as exc:
             if exc.code == 400:
-                for col in ("purpose", "intro_note", "closing_note", "parent_discovery_id", "round_number"):
+                for col in ("purpose", "intro_note", "closing_note", "parent_discovery_id", "round_number", "source_lead_id"):
                     payload.pop(col, None)
                 rows = _request("POST", payload=payload)
             else:
@@ -286,7 +293,8 @@ def create_discovery_link(*, client_name: str, client_email: str, company: str, 
 def list_discovery_requests() -> tuple[dict, ...]:
     if not service_role_is_configured():
         return ()
-    base_cols = "id,public_token,client_name,client_email,company,project_title,track,status,expires_at,submitted_at,reviewed_at,created_at"
+    base_cols = "id,public_token,client_name,client_email,company,project_title,track,status,expires_at,submitted_at,reviewed_at,created_at,source_lead_id"
+    legacy_base_cols = base_cols.removesuffix(",source_lead_id")
     try:
         try:
             rows = _request(
@@ -299,7 +307,7 @@ def list_discovery_requests() -> tuple[dict, ...]:
             )
         except HTTPError as exc:
             if exc.code == 400:
-                rows = _request("GET", params={"select": base_cols, "order": "created_at.desc", "limit": "100"})
+                rows = _request("GET", params={"select": legacy_base_cols, "order": "created_at.desc", "limit": "100"})
             else:
                 raise
         return tuple(rows or ())
@@ -312,7 +320,7 @@ def discovery_storage_state() -> str:
     if not service_role_is_configured():
         return "unconfigured"
     try:
-        _request("GET", params={"select": "id,questions", "limit": "0"})
+        _request("GET", params={"select": "id,questions,source_lead_id", "limit": "0"})
         return "ready"
     except HTTPError as exc:
         if exc.code in {400, 404}:
@@ -322,10 +330,35 @@ def discovery_storage_state() -> str:
         return "unavailable"
 
 
+def find_discovery_by_source_lead(source_lead_id: str) -> dict | None:
+    """Find the earliest discovery row created from a lead, when backlinks are migrated."""
+    if not source_lead_id or not service_role_is_configured():
+        return None
+    try:
+        UUID(source_lead_id)
+    except (ValueError, TypeError, AttributeError):
+        return None
+    try:
+        rows = _request(
+            "GET",
+            params={
+                "select": "id,source_lead_id,created_at",
+                "source_lead_id": f"eq.{source_lead_id}",
+                "order": "created_at.asc",
+                "limit": "1",
+            },
+        )
+        return rows[0] if rows else None
+    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+        # Before migration 021 this optional column is absent; normal creation can continue.
+        return None
+
+
 def get_discovery_request(record_id: str) -> dict | None:
     if not record_id or not service_role_is_configured():
         return None
-    base_cols = "id,public_token,client_name,client_email,company,project_title,track,questions,status,answers,expires_at,submitted_at,reviewed_at,created_at"
+    base_cols = "id,public_token,client_name,client_email,company,project_title,track,questions,status,answers,expires_at,submitted_at,reviewed_at,created_at,source_lead_id"
+    legacy_base_cols = base_cols.removesuffix(",source_lead_id")
     try:
         try:
             rows = _request(
@@ -338,7 +371,7 @@ def get_discovery_request(record_id: str) -> dict | None:
             )
         except HTTPError as exc:
             if exc.code == 400:
-                rows = _request("GET", params={"select": f"{base_cols},purpose,intro_note,closing_note", "id": f"eq.{record_id}", "limit": "1"})
+                rows = _request("GET", params={"select": f"{legacy_base_cols},purpose,intro_note,closing_note", "id": f"eq.{record_id}", "limit": "1"})
             else:
                 raise
         return rows[0] if rows else None

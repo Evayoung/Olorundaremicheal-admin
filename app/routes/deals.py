@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 from fasthtml.common import A, Button, Div
+from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 
 try:
@@ -141,6 +142,7 @@ def setup_deal_routes(app: Any) -> None:
 
     @app.post("/deals/save")
     def deals_save(
+        req: Request,
         deal_id: str = "",
         client_name: str = "",
         client_email: str = "",
@@ -173,6 +175,26 @@ def setup_deal_routes(app: Any) -> None:
         source_submission_kind: str = "",
         source_lead_id: str = "",
     ) -> Any:
+        if not deal_id.strip() and _valid_uuid(source_lead_id):
+            from app.infrastructure.lead_repository import get_lead
+            source_lead = get_lead(source_lead_id)
+            existing_deal_id = str((source_lead or {}).get("linked_deal_id") or "")
+            if _valid_uuid(existing_deal_id):
+                target = f"/deals/{existing_deal_id}?view=documents"
+                if req.headers.get("HX-Request", "").lower() == "true":
+                    return Response("", status_code=200, headers={"HX-Redirect": target})
+                from starlette.responses import RedirectResponse
+                return RedirectResponse(target, status_code=303)
+            from app.infrastructure.deal_repository import find_deal_id_by_source_lead
+            existing_deal_id = find_deal_id_by_source_lead(source_lead_id)
+            if _valid_uuid(existing_deal_id):
+                from app.infrastructure.lead_repository import link_lead_conversion
+                link_lead_conversion(source_lead_id, deal_id=existing_deal_id)
+                target = f"/deals/{existing_deal_id}?view=documents"
+                if req.headers.get("HX-Request", "").lower() == "true":
+                    return Response("", status_code=200, headers={"HX-Redirect": target})
+                from starlette.responses import RedirectResponse
+                return RedirectResponse(target, status_code=303)
         result = save_deal_document(
             deal_id=deal_id,
             client_name=client_name,
@@ -204,16 +226,14 @@ def setup_deal_routes(app: Any) -> None:
             invoice_payment_terms=invoice_payment_terms,
             source_submission_id=source_submission_id,
             source_submission_kind=source_submission_kind,
+            source_lead_id=source_lead_id if _valid_uuid(source_lead_id) else "",
         )
         if result.success and result.deal_id and _valid_uuid(source_lead_id):
             from app.infrastructure.lead_repository import link_lead_conversion
             link_lead_conversion(source_lead_id, deal_id=result.deal_id)
         if result.success:
             target_deal_id = result.deal_id or deal_id
-            return (
-                Response("", status_code=200, headers={"HX-Redirect": f"/deals/{target_deal_id}?view=documents"}),
-                toast_fragment("Deal draft saved", result.message),
-            )
+            return Response("", status_code=200, headers={"HX-Redirect": f"/deals/{target_deal_id}?view=documents"})
         title_text = "Save not completed"
         return deal_save_status_fragment(title_text, result.message, tone=result.tone)
 
@@ -251,6 +271,18 @@ def setup_deal_routes(app: Any) -> None:
         source_submission_kind: str = "",
         source_lead_id: str = "",
     ) -> Any:
+        if _valid_uuid(source_lead_id):
+            from app.infrastructure.lead_repository import get_lead
+            source_lead = get_lead(source_lead_id)
+            existing_deal_id = str((source_lead or {}).get("linked_deal_id") or "")
+            if _valid_uuid(existing_deal_id):
+                return Response("", status_code=200, headers={"HX-Redirect": f"/deals/{existing_deal_id}?view=documents"})
+            from app.infrastructure.deal_repository import find_deal_id_by_source_lead
+            existing_deal_id = find_deal_id_by_source_lead(source_lead_id)
+            if _valid_uuid(existing_deal_id):
+                from app.infrastructure.lead_repository import link_lead_conversion
+                link_lead_conversion(source_lead_id, deal_id=existing_deal_id)
+                return Response("", status_code=200, headers={"HX-Redirect": f"/deals/{existing_deal_id}?view=documents"})
         result = save_quick_document(
             client_name=client_name,
             client_email=client_email,
@@ -271,6 +303,7 @@ def setup_deal_routes(app: Any) -> None:
             invoice_payment_terms=invoice_payment_terms,
             source_submission_id=source_submission_id,
             source_submission_kind=source_submission_kind,
+            source_lead_id=source_lead_id if _valid_uuid(source_lead_id) else "",
         )
         if result.success and result.deal_id:
             if _valid_uuid(source_lead_id):

@@ -43,6 +43,9 @@ class AdminProject:
     featured: bool
     published: bool
     source: str
+    github_url: str = ""
+    live_url: str = ""
+    image_alt: str = ""
 
 
 @dataclass(frozen=True)
@@ -283,6 +286,7 @@ class AdminDeal:
     latest_document: DealDocument | None
     source_entry_id: str = ""
     source_kind: str = "manual"
+    source_lead_id: str = ""
 
 
 @dataclass(frozen=True)
