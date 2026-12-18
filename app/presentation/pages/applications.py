@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from fasthtml.common import A, Div, Form, H3, H4, Input, Label, P, Span, Strong, Textarea
-from faststrap import Badge, Button, Card, Checkbox, Col, EmptyState, Fx, Icon, Row, SEO, Select, StatusBadge
+from faststrap import Badge, Button, Card, Checkbox, Col, EmptyState, Fx, Icon, Input as FastInput, Row, SEO, Select, StatusBadge
 
 from app.config import settings
 from app.infrastructure.ai_settings_repository import get_ai_providers
@@ -13,6 +13,7 @@ from app.infrastructure.application_repository import applications_storage_state
 from app.infrastructure.lead_repository import get_lead
 from app.presentation.page_helpers import loading_action_button, status_alert, whatsapp_share_url
 from app.presentation.shell import page_frame
+from app.security import csrf_token_context
 
 
 def _app_status_badge(status: str) -> StatusBadge:
@@ -50,16 +51,17 @@ def application_review_form_fragment(
             Div(Strong("Honest Gaps / Notes to Check"), *gap_notes, cls="mb-3") if gap_notes else "",
         ) if (match_badges or gap_notes) else "",
         Form(
+            Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
             Input(type="hidden", name="app_id", value=app_id),
             Input(type="hidden", name="lead_id", value=lead_id),
             Input(type="hidden", name="source_url", value=source_url),
             Input(type="hidden", name="job_description", value=job_description),
             Row(
-                Col(Input("role_title", label="Role Title", value=role_title, required=True, placeholder="e.g. Senior Python / FastAPI Developer"), span=12, md=6),
-                Col(Input("company", label="Company", value=company, placeholder="e.g. Acme Corp"), span=12, md=6),
-                Col(Input("recipient_email", input_type="email", label="Recipient Email (To)", value=recipient_email, placeholder="jobs@company.com"), span=12, md=6),
-                Col(Input("email_subject", label="Email Subject", value=email_subject, placeholder="Application: Python / FastAPI Developer — Olorundare Micheal"), span=12, md=6),
-                g=3,
+                Col(FastInput("role_title", label="Role Title", value=role_title, required=True, placeholder="e.g. Senior Python / FastAPI Developer"), span=12, md=6),
+                Col(FastInput("company", label="Company", value=company, placeholder="e.g. Acme Corp"), span=12, md=6),
+                Col(FastInput("recipient_email", input_type="email", label="Recipient Email (To)", value=recipient_email, placeholder="jobs@company.com"), span=12, md=6),
+                Col(FastInput("email_subject", label="Email Subject", value=email_subject, placeholder="Application: Python / FastAPI Developer — Olorundare Micheal"), span=12, md=6),
+                cls="g-3",
             ),
             Div(
                 Label("Application Email Body (Human-Toned)", cls="admin-form-label mt-3"),
@@ -82,9 +84,9 @@ def application_review_form_fragment(
                 Button(
                     Icon("save", cls="me-1"),
                     "Save Draft",
-                    type="submit",
-                    formaction="/applications/save",
+                    type="button",
                     hx_post="/applications/save",
+                    hx_include="closest form",
                     hx_target="#application-send-feedback",
                     hx_swap="innerHTML",
                     cls="btn admin-muted-btn",
@@ -152,16 +154,17 @@ def applications_studio_page(*, app_id: str = "", lead_id: str = "", message: st
             H3("1. Paste Job Advert / Description", cls="admin-subsection-title mb-1"),
             P("Paste any job posting or pull from a Lead. AI extracts details and drafts natural, CV-grounded letters without inventing experience.", cls="admin-module-copy small mb-3"),
             Form(
+                Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
                 Input(type="hidden", name="app_id", value=app_id),
                 Input(type="hidden", name="lead_id", value=current_lead_id),
                 Input(type="hidden", name="source_url", value=prefill_url),
                 Select("provider_id", *[(val, lbl) for val, lbl in provider_options], label="AI Model / Provider"),
                 Row(
-                    Col(Input("company", label="Company (optional)", value=prefill_company, placeholder="Auto-extracted if blank"), span=12, md=6),
-                    Col(Input("role_title", label="Role Title (optional)", value=prefill_role, placeholder="Auto-extracted if blank"), span=12, md=6),
-                    g=2,
+                    Col(FastInput("company", label="Company (optional)", value=prefill_company, placeholder="Auto-extracted if blank"), span=12, md=6),
+                    Col(FastInput("role_title", label="Role Title (optional)", value=prefill_role, placeholder="Auto-extracted if blank"), span=12, md=6),
+                    cls="g-2 mt-1",
                 ),
-                Input("recipient_email", input_type="email", label="Recipient Email (optional)", value=prefill_email, placeholder="Auto-extracted if in advert"),
+                FastInput("recipient_email", input_type="email", label="Recipient Email (optional)", value=prefill_email, placeholder="Auto-extracted if in advert"),
                 Div(
                     Label("Job Description / Advert Text", cls="admin-form-label mt-2"),
                     Textarea(prefill_jd, name="job_description", rows=10, required=True, cls="form-control admin-form-control", placeholder="Paste the full job description, requirements, and contact email here..."),
