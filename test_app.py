@@ -2290,3 +2290,135 @@ def test_lead_website_http_transport_error_becomes_broken_signal(monkeypatch):
     score, signals = lhs.analyze_website_signals("https://example.org")
     assert 0 <= score <= 100
     assert signals[0]["type"] == "BROKEN_WEBSITE"
+
+
+def test_multi_ai_provider_presets_and_env_defaults(monkeypatch) -> None:
+    from dataclasses import replace
+    from app.infrastructure import ai_settings_repository as ai_set
+
+    for key in ("groq", "openrouter", "nvidia", "gemini", "openai", "custom"):
+        assert key in ai_set.PROVIDER_PRESETS
+
+    monkeypatch.setattr(
+        ai_set,
+        "settings",
+        replace(
+            ai_set.settings,
+            openrouter_api_key="or-test-key",
+            nvidia_api_key="nv-test-key",
+            gemini_api_key="gm-test-key",
+        ),
+    )
+    defaults = ai_set._env_defaults()
+    ids = {d.config_id for d in defaults}
+    assert {"env_openrouter", "env_nvidia", "env_gemini"}.issubset(ids)
+    assert ai_set.get_provider_api_key("env_openrouter") == "or-test-key"
+    assert ai_set.get_provider_api_key("env_nvidia") == "nv-test-key"
+    assert ai_set.get_provider_api_key("env_gemini") == "gm-test-key"
+
+
+def test_smtp_email_send_with_pdf_attachment(monkeypatch) -> None:
+    from dataclasses import replace
+    from app.infrastructure import email_service as es
+
+    sent_messages = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=20):
+            self.host = host
+            self.port = port
+            self.tls_started = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self, context=None):
+            self.tls_started = True
+
+        def login(self, user, password):
+            self.user = user
+
+        def send_message(self, msg):
+            sent_messages.append((self.tls_started, msg))
+
+    monkeypatch.setattr(
+        es,
+        "settings",
+        replace(
+            es.settings,
+            smtp_enabled=True,
+            smtp_host="smtp.gmail.com",
+            smtp_port=587,
+            smtp_user="meshelleva@gmail.com",
+            smtp_password="app-password",
+            smtp_from_email="meshelleva@gmail.com",
+            smtp_from_name="Olorundare Micheal",
+            smtp_tls=True,
+            smtp_ssl=False,
+        ),
+    )
+    monkeypatch.setattr(es.smtplib, "SMTP", FakeSMTP)
+
+    ok, msg = es.send_smtp_email(
+        to="hiring@example.com",
+        subject="Python Engineer Application",
+        body_text="Hello, please find my CV attached.",
+        attachments=[("CV.pdf", b"%PDF-1.4\n%fake", "application/pdf")],
+    )
+    assert ok and "smtp.gmail.com" in msg
+    assert len(sent_messages) == 1
+    tls_started, email_msg = sent_messages[0]
+    assert tls_started is True
+    assert email_msg["To"] == "hiring@example.com"
+    assert len(list(email_msg.iter_attachments())) == 1
+
+
+def test_curated_cv_pdf_and_cover_letter_pdf() -> None:
+    from app.infrastructure.cv_pdf import build_cover_letter_pdf, build_curated_cv_pdf
+
+    cv_path = build_curated_cv_pdf(filename="test-curated-cv.pdf")
+    assert cv_path.exists() and cv_path.stat().st_size > 1000
+
+    cl_path = build_cover_letter_pdf(
+        recipient_company="Acme Tech",
+        role_title="Backend Engineer",
+        letter_body="Hello,\n\nI build FastAPI and FastHTML systems.\n\nBest,\nMicheal",
+        filename="test-cover-letter.pdf",
+    )
+    assert cl_path.exists() and cl_path.stat().st_size > 800
+
+    sign_in()
+    res = client.get("/cv/pdf")
+    assert res.status_code == 200
+    assert res.headers["content-type"].startswith("application/pdf")
+
+
+def test_job_application_studio_and_whatsapp_helper(monkeypatch) -> None:
+    from app.infrastructure import ai_draft_repository as ai_repo
+    from app.presentation.page_helpers import whatsapp_share_url
+
+    assert "wa.me/2348064676590" in whatsapp_share_url("Hello!", "+234 806 467 6590")
+    assert "api.whatsapp.com/send" in whatsapp_share_url("Hello!")
+
+    monkeypatch.setattr(
+        ai_repo,
+        "_call_ai_completion",
+        lambda **kw: ai_repo.AiDraftResult(
+            True,
+            "success",
+            "ok",
+            '{"role_title": "FastAPI Developer", "company": "Northstar", "recipient_email": "jobs@northstar.dev", "subject": "FastAPI Developer — Olorundare Micheal", "email_body": "Hello team, I build FastAPI systems.", "cover_letter": "Hello team,\\n\\nI have built production Python systems.", "matched_skills": ["FastAPI", "Python"], "gaps_to_note": []}',
+        ),
+    )
+    res = ai_repo.generate_job_application(job_description="Looking for a FastAPI developer. Email jobs@northstar.dev")
+    assert res.success and res.structured
+    assert res.structured["company"] == "Northstar"
+    assert res.structured["recipient_email"] == "jobs@northstar.dev"
+
+    sign_in()
+    page_res = client.get("/applications")
+    assert page_res.status_code == 200
+    assert "Job Application Studio" in page_res.text

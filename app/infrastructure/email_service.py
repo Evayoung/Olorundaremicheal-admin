@@ -11,9 +11,13 @@ Usage:
 
 from __future__ import annotations
 
+from email.message import EmailMessage
+from email.utils import formataddr
 import json
 import logging
 from html import escape
+import smtplib
+import ssl
 import urllib.error
 import urllib.request
 from typing import Any
@@ -64,6 +68,81 @@ def _send(*, to: str, subject: str, html: str) -> bool:
     except Exception as exc:  # noqa: BLE001
         logger.warning("Email send failed (%s): %s", type(exc).__name__, exc)
         return False
+
+
+def send_smtp_email(
+    *,
+    to: str,
+    subject: str,
+    body_text: str,
+    html: str = "",
+    attachments: list[tuple[str, bytes, str]] | None = None,
+    reply_to: str = "",
+) -> tuple[bool, str]:
+    """Send an email directly via configured SMTP (supports STARTTLS, SSL, and attachments)."""
+    if not settings.smtp_enabled:
+        return False, "SMTP is not configured (set SMTP_HOST, SMTP_USER, and SMTP_PASSWORD in .env)."
+    clean_to = (to or "").strip()
+    if not clean_to or "@" not in clean_to:
+        return False, "Enter a valid recipient email address."
+
+    msg = EmailMessage()
+    from_email = settings.smtp_from_email or settings.smtp_user
+    msg["From"] = formataddr((settings.smtp_from_name, from_email)) if settings.smtp_from_name else from_email
+    msg["To"] = clean_to
+    msg["Subject"] = (subject or "").strip() or "Application"
+    if reply_to.strip():
+        msg["Reply-To"] = reply_to.strip()
+
+    msg.set_content(body_text or "")
+    if html:
+        msg.add_alternative(html, subtype="html")
+
+    for filename, data, mime_type in (attachments or []):
+        maintype, _, subtype = (mime_type or "application/pdf").partition("/")
+        msg.add_attachment(data, maintype=maintype or "application", subtype=subtype or "pdf", filename=filename)
+
+    try:
+        context = ssl.create_default_context()
+        if settings.smtp_ssl:
+            with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=20, context=context) as server:
+                server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20) as server:
+                if settings.smtp_tls:
+                    server.starttls(context=context)
+                server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+        return True, f"Email sent to {clean_to} via {settings.smtp_host}."
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("SMTP send failed (%s): %s", type(exc).__name__, exc)
+        return False, f"SMTP send failed: {exc}"
+
+
+def send_direct_email(
+    *,
+    to: str,
+    subject: str,
+    body_text: str,
+    html: str = "",
+    attachments: list[tuple[str, bytes, str]] | None = None,
+    reply_to: str = "",
+) -> tuple[bool, str]:
+    """Send direct email via SMTP (preferred for personal/job applications) or Resend fallback."""
+    if settings.smtp_enabled:
+        return send_smtp_email(
+            to=to,
+            subject=subject,
+            body_text=body_text,
+            html=html,
+            attachments=attachments,
+            reply_to=reply_to,
+        )
+    if settings.email_enabled and settings.resend_api_key:
+        ok = _send(to=to, subject=subject, html=html or f"<pre style='font-family:Inter,sans-serif;white-space:pre-wrap'>{escape(body_text)}</pre>")
+        return (True, f"Email sent to {to} via Resend.") if ok else (False, "Resend API rejected or failed to send email.")
+    return False, "No email sender is configured. Add SMTP credentials or RESEND_API_KEY in .env."
 
 
 # ── Email templates ───────────────────────────────────────────────────────────

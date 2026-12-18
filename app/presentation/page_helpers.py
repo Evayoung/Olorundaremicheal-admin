@@ -374,3 +374,14 @@ def get_or_create_csrf_token(session) -> str:
 def csrf_hidden_field(session) -> Input:
     """Return a hidden input containing the CSRF token for forms."""
     return Input(type="hidden", name="_csrf", value=get_or_create_csrf_token(session))
+
+
+def whatsapp_share_url(text: str, phone: str = "") -> str:
+    """Build a WhatsApp share/send URL (direct to phone if provided, or contact picker)."""
+    from urllib.parse import quote
+
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    encoded = quote((text or "").strip())
+    if digits:
+        return f"https://wa.me/{digits}?text={encoded}"
+    return f"https://api.whatsapp.com/send?text={encoded}"

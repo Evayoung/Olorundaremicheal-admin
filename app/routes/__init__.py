@@ -23,6 +23,7 @@ def setup_routes(app: Any) -> None:
     from .project_feedback import setup_project_feedback_routes
     from .discovery import setup_discovery_routes
     from .leads import setup_lead_routes
+    from .applications import setup_application_routes
 
     setup_auth_routes(app)
     setup_dashboard_routes(app)
@@ -39,3 +40,4 @@ def setup_routes(app: Any) -> None:
     setup_project_feedback_routes(app)
     setup_discovery_routes(app)
     setup_lead_routes(app)
+    setup_application_routes(app)

@@ -12,7 +12,7 @@ from app.infrastructure.deal_repository import (
     get_document_view_time,
     list_document_responses,
 )
-from app.presentation.page_helpers import loading_action_button
+from app.presentation.page_helpers import loading_action_button, whatsapp_share_url
 from app.presentation.pages.deal_helpers import (
     _group_packages,
     _money,
@@ -137,6 +137,20 @@ def _document_card_detail(selected: AdminDeal, document, *, next_step=None) -> A
                 aria_label="Open client link",
                 title="Open client link",
                 target="_blank",
+            )
+        )
+        wa_msg = (
+            f"Hello {selected.client_name}, here is your {document.kind} for {selected.project_title}: {doc_url}"
+        )
+        actions.append(
+            A(
+                Icon("whatsapp"),
+                href=whatsapp_share_url(wa_msg, selected.client_phone),
+                cls="btn admin-icon-btn admin-icon-btn-only btn-outline-success",
+                aria_label="Send link via WhatsApp",
+                title="Send link via WhatsApp",
+                target="_blank",
+                rel="noreferrer",
             )
         )
         actions.append(

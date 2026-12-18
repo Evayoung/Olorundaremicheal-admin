@@ -6,7 +6,7 @@ from urllib.parse import quote
 from uuid import UUID
 from typing import Any
 
-from fasthtml.common import Button, Div, Form, Input, P, Textarea
+from fasthtml.common import A, Button, Div, Form, Input, P, Textarea
 from starlette.responses import RedirectResponse, Response
 
 from app.infrastructure.ai_draft_repository import generate_lead_outreach
@@ -29,7 +29,7 @@ from app.infrastructure.lead_repository import (
     update_lead_status,
     upsert_hunted_leads,
 )
-from app.presentation.page_helpers import loading_action_button, status_alert, toast_fragment
+from app.presentation.page_helpers import loading_action_button, status_alert, toast_fragment, whatsapp_share_url
 from app.presentation.pages.leads import lead_detail_page, leads_workspace_page
 from app.security import csrf_token_context
 
@@ -268,8 +268,9 @@ def setup_lead_routes(app: Any) -> None:
         res = generate_lead_outreach(lead=lead, channel=channel, actor_email=session.get("admin_login_email", ""))
         if not res.success:
             return status_alert("Outreach not generated", res.message, res.tone)
+        wa_url = whatsapp_share_url(res.draft, str(lead.get("phone") or ""))
         return Div(
-            status_alert("Outreach draft ready", "Review, edit if needed, copy, or log as sent.", "success"),
+            status_alert("Outreach draft ready", "Review, edit if needed, copy, send via WhatsApp, or log as sent.", "success"),
             Form(
                 Input(type="hidden", name="_csrf", value=csrf_token_context.get()),
                 Input(type="hidden", name="channel", value=channel),
@@ -281,6 +282,7 @@ def setup_lead_routes(app: Any) -> None:
                         cls="btn btn-sm admin-muted-btn",
                         onclick="navigator.clipboard.writeText(document.getElementById('lead-outreach-draft').value).then(() => this.textContent = 'Copied!').catch(() => alert('Copy failed; select and copy the message manually.'))",
                     ),
+                    A("Open in WhatsApp", href=wa_url, target="_blank", rel="noreferrer", cls="btn btn-sm btn-outline-success"),
                     loading_action_button("Log as Sent", endpoint=f"/leads/{lead_id}/outreach/log", target="#lead-outreach-result", button_cls="btn btn-sm btn-primary"),
                     cls="d-flex flex-wrap gap-2 mt-2",
                 ),

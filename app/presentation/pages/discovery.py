@@ -20,6 +20,7 @@ from app.infrastructure.discovery_repository import (
     public_discovery_state,
 )
 from app.infrastructure.settings_repository import get_site_profile
+from app.presentation.page_helpers import whatsapp_share_url
 from app.presentation.pages.public_documents import _doc_logo_mark
 from app.presentation.shell import page_frame
 
@@ -397,6 +398,7 @@ def discovery_detail_page(record_id: str, *, message: str = "", tone: str = "inf
                     Input("discovery_url", value=url, readonly=True, aria_label="Private discovery link"),
                     Button(Icon("clipboard", cls="me-1"), "Copy", type="button", cls="btn admin-muted-btn", data_copy_target=url, data_copy_label="Copy discovery link"),
                     A("Open", href=url, target="_blank", rel="noreferrer", cls="btn admin-module-btn"),
+                    A(Icon("whatsapp", cls="me-1"), "WhatsApp", href=whatsapp_share_url(f"Hello {item.get('client_name', '')}, please fill out your project discovery brief here: {url}"), target="_blank", rel="noreferrer", cls="btn btn-outline-success"),
                     cls="discovery-link-actions",
                 ),
                 P(f"{item.get('client_email', '')} | Expires {_date_text(item.get('expires_at', ''))}", cls="admin-module-copy small mt-2 mb-0"),

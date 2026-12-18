@@ -67,16 +67,13 @@ def _call_ai_completion(
     audit_detail: str = "draft",
     max_tokens: int = 1800,
     temperature: float = 0.35,
+    provider_id: str = "",
 ) -> AiDraftResult:
-    provider = get_active_provider()
+    provider = get_active_provider(provider_id=provider_id)
     if not provider or not provider.api_key:
         return AiDraftResult(False, "info", "No AI provider is configured. Add one in Settings > AI Provider Settings.")
 
-    api_key = (
-        get_provider_api_key(provider.config_id)
-        if provider.source == "supabase"
-        else (settings.groq_api_key if provider.config_id == "env_groq" else settings.openai_api_key or "")
-    )
+    api_key = get_provider_api_key(provider.config_id)
     if not api_key:
         return AiDraftResult(False, "info", f"API key for '{provider.label}' is not available. Check your provider configuration.")
 
@@ -283,3 +280,112 @@ def generate_lead_outreach(*, lead: dict[str, Any], channel: str = "whatsapp", a
         max_tokens=600,
         temperature=0.45,
     )
+
+
+def _build_verified_candidate_context() -> str:
+    """Assemble strictly verified facts from the live curated CV and portfolio projects."""
+    from app.infrastructure.cv_repository import (
+        get_cv_meta,
+        list_certifications,
+        list_core_skills,
+        list_education,
+        list_tool_categories,
+        list_work_history,
+    )
+    from app.infrastructure.project_repository import list_projects
+
+    meta = get_cv_meta()
+    lines = [
+        f"Name: {meta.name or settings.owner_name}",
+        f"Title: {meta.role}",
+        f"Email: {meta.email}",
+        f"Phone: {meta.phone}",
+        f"Location: {meta.location}",
+        f"GitHub: {meta.github}",
+        f"LinkedIn: {meta.linkedin}",
+        f"Summary: {meta.summary}",
+    ]
+    skills = list_core_skills()
+    if skills:
+        lines.append("Core Skills: " + "; ".join(skills))
+    tools = list_tool_categories()
+    if tools:
+        lines.append("Tools & Stack: " + " | ".join(f"{t.label}: {', '.join(t.tools)}" for t in tools if getattr(t, "tools", None)))
+    work = list_work_history()
+    if work:
+        lines.append("Work History:")
+        for w in work[:5]:
+            lines.append(f"- {w.title} at {w.organisation} ({w.period}, {w.location}): " + "; ".join(w.bullets or ()))
+    edu = list_education()
+    if edu:
+        lines.append("Education: " + "; ".join(f"{e.degree} - {e.institution} ({e.period})" for e in edu))
+    certs = list_certifications()
+    if certs:
+        lines.append("Certifications: " + "; ".join(f"{c.name} ({c.issuer}, {c.year})" for c in certs))
+    projects = list_projects()[:6]
+    if projects:
+        lines.append("Real Portfolio Projects:")
+        for p in projects:
+            stack = ", ".join(getattr(p, "tech_stack", ()) or ())
+            lines.append(f"- {p.title} [{stack}]: {p.summary}")
+    return "\n".join(line for line in lines if line.strip())
+
+
+def generate_job_application(
+    *,
+    job_description: str,
+    recipient_email: str = "",
+    company: str = "",
+    role_title: str = "",
+    provider_id: str = "",
+    actor_email: str = "",
+) -> AiDraftResult:
+    """Extract job details and draft a human-sounding, CV-grounded application email & cover letter."""
+    if not (job_description or "").strip():
+        return AiDraftResult(False, "warning", "Paste a job description or advert first.")
+
+    candidate_profile = _build_verified_candidate_context()
+    sys_msg = (
+        "You are a career communications editor helping a senior software engineer apply for roles.\n"
+        "STRICT GROUNDING RULES (ANTI-HALLUCINATION):\n"
+        "1. Use ONLY employers, job titles, dates, degrees, certifications, skills, and projects present in VERIFIED_CANDIDATE_PROFILE.\n"
+        "2. NEVER invent companies, years of experience, metrics, degrees, or technologies not in VERIFIED_CANDIDATE_PROFILE.\n"
+        "3. If a job requirement is missing from the profile, do not fake it; highlight real transferable work or note it in gaps_to_note.\n\n"
+        "STRICT HUMAN-WRITING RULES (NEVER SOUND LIKE AI):\n"
+        "1. BANNED phrases: 'I am writing to express my keen interest', 'thrilled to apply', 'excited to submit', "
+        "'fast-paced environment', 'proven track record', 'delve', 'leverage', 'synergy', 'tapestry', 'testament', 'hit the ground running'.\n"
+        "2. Do NOT use em-dashes (—) or hype adjectives. Use plain, direct, respectful sentences.\n"
+        "3. Keep email_body concise (110-165 words, 3 short paragraphs): (a) role + why my background fits, "
+        "(b) 1-2 concrete real projects/stacks from my profile, (c) polite close noting CV is attached.\n"
+        "4. Keep cover_letter natural (220-320 words), structured in 3-4 clear paragraphs, no fluff.\n\n"
+        "Output ONLY valid JSON matching:\n"
+        '{"role_title": str, "company": str, "recipient_email": str, "subject": str, '
+        '"email_body": str, "cover_letter": str, "matched_skills": [str], "gaps_to_note": [str]}'
+    )
+    user_msg = (
+        f"VERIFIED_CANDIDATE_PROFILE:\n{candidate_profile}\n\n"
+        f"KNOWN OVERRIDES:\ncompany: {company}\nrole_title: {role_title}\nrecipient_email: {recipient_email}\n\n"
+        f"JOB_ADVERT:\n{job_description.strip()[:6000]}\n\n"
+        "Extract missing company/role/email if present in the advert, then return ONLY the JSON."
+    )
+    res = _call_ai_completion(
+        system_prompt=sys_msg,
+        user_prompt=user_msg,
+        actor_email=actor_email,
+        audit_detail="job_application",
+        max_tokens=2200,
+        temperature=0.35,
+        provider_id=provider_id,
+    )
+    if not res.success:
+        return res
+    parsed = _extract_json_object(res.draft)
+    if not parsed or not parsed.get("email_body"):
+        return AiDraftResult(True, "info", "Generated application text (review below).", res.draft, None)
+    if recipient_email.strip() and not parsed.get("recipient_email"):
+        parsed["recipient_email"] = recipient_email.strip()
+    if company.strip() and not parsed.get("company"):
+        parsed["company"] = company.strip()
+    if role_title.strip() and not parsed.get("role_title"):
+        parsed["role_title"] = role_title.strip()
+    return AiDraftResult(True, "success", "Tailored application & cover letter drafted from your curated CV.", res.draft, parsed)

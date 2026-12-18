@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 
 try:
+    from ..infrastructure.cv_pdf import build_curated_cv_pdf
     from ..infrastructure.cv_repository import (
         save_cv_profile,
         save_cv_section_certifications,
@@ -21,6 +22,7 @@ try:
     from ..presentation.page_helpers import toast_fragment
     from ..presentation.pages.cv_admin import cv_edit_page, cv_preview_page, cv_save_status_fragment
 except ImportError:
+    from infrastructure.cv_pdf import build_curated_cv_pdf
     from infrastructure.cv_repository import (
         save_cv_profile,
         save_cv_section_certifications,
@@ -61,6 +63,12 @@ def setup_cv_routes(app: Any) -> None:
     @app.get("/cv")
     def cv() -> Any:
         return cv_preview_page()
+
+    @app.get("/cv/pdf")
+    @app.get("/resume/download/pdf")
+    def cv_download_pdf() -> Any:
+        pdf_path = build_curated_cv_pdf()
+        return FileResponse(pdf_path, filename="Olorundare-Micheal-CV.pdf", media_type="application/pdf")
 
     @app.get("/cv/edit")
     def cv_edit() -> Any:

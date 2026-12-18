@@ -565,6 +565,7 @@ def lead_detail_page(lead_id: str, *, message: str = "", tone: str = "info") -> 
             Div(
                 A(Icon("clipboard2-check", cls="me-1"), "Open Discovery", href=f"/discovery/admin/{linked_discovery_id}", cls="btn btn-sm btn-outline-primary admin-lead-action") if linked_discovery_id else A(Icon("clipboard2-check", cls="me-1"), "Send to Discovery", href=discovery_href, cls="btn btn-sm btn-outline-primary admin-lead-action"),
                 A(Icon("briefcase", cls="me-1"), "Open Deal", href=f"/deals/{linked_deal_id}?view=overview", cls="btn btn-sm btn-outline-success admin-lead-action") if linked_deal_id else A(Icon("briefcase", cls="me-1"), "Convert to Deal", href=deal_href, cls="btn btn-sm btn-outline-success admin-lead-action"),
+                A(Icon("envelope-paper", cls="me-1"), "Draft Job Application", href=f"/applications?lead_id={lead_id}", cls="btn btn-sm btn-outline-info admin-lead-action"),
                 cls="d-flex flex-wrap gap-2 mb-3",
             ),
             Form(

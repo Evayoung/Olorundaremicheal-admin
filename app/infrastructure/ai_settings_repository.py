@@ -12,10 +12,16 @@ from app.infrastructure.supabase_client import service_role_is_configured
 
 
 GROQ_DEFAULT_URL = "https://api.groq.com/openai/v1"
+OPENROUTER_DEFAULT_URL = "https://openrouter.ai/api/v1"
+NVIDIA_DEFAULT_URL = "https://integrate.api.nvidia.com/v1"
+GEMINI_DEFAULT_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 OPENAI_DEFAULT_URL = "https://api.openai.com/v1"
 
 PROVIDER_PRESETS = {
-    "groq": ("Groq", GROQ_DEFAULT_URL),
+    "groq": ("Groq (Free Tier)", GROQ_DEFAULT_URL),
+    "openrouter": ("OpenRouter (Free/Custom)", OPENROUTER_DEFAULT_URL),
+    "nvidia": ("NVIDIA NIM (Free Tier)", NVIDIA_DEFAULT_URL),
+    "gemini": ("Google Gemini (OpenAI Compat)", GEMINI_DEFAULT_URL),
     "openai": ("OpenAI", OPENAI_DEFAULT_URL),
     "custom": ("Custom", ""),
 }
@@ -61,7 +67,40 @@ def _env_defaults() -> list[AiProviderConfig]:
             base_url=GROQ_DEFAULT_URL,
             model=settings.groq_model,
             api_key="***configured***",
-            is_default=not bool(settings.openai_api_key),
+            is_default=True,
+            source="env",
+        ))
+    if settings.openrouter_api_key:
+        configs.append(AiProviderConfig(
+            config_id="env_openrouter",
+            label="OpenRouter (env)",
+            provider_type="openrouter",
+            base_url=OPENROUTER_DEFAULT_URL,
+            model=settings.openrouter_model,
+            api_key="***configured***",
+            is_default=not configs,
+            source="env",
+        ))
+    if settings.nvidia_api_key:
+        configs.append(AiProviderConfig(
+            config_id="env_nvidia",
+            label="NVIDIA NIM (env)",
+            provider_type="nvidia",
+            base_url=NVIDIA_DEFAULT_URL,
+            model=settings.nvidia_model,
+            api_key="***configured***",
+            is_default=not configs,
+            source="env",
+        ))
+    if settings.gemini_api_key:
+        configs.append(AiProviderConfig(
+            config_id="env_gemini",
+            label="Google Gemini (env)",
+            provider_type="gemini",
+            base_url=GEMINI_DEFAULT_URL,
+            model=settings.gemini_model,
+            api_key="***configured***",
+            is_default=not configs,
             source="env",
         ))
     if settings.openai_api_key:
@@ -72,7 +111,7 @@ def _env_defaults() -> list[AiProviderConfig]:
             base_url=OPENAI_DEFAULT_URL,
             model=settings.openai_model or "gpt-4o",
             api_key="***configured***",
-            is_default=not bool(settings.groq_api_key),
+            is_default=not configs,
             source="env",
         ))
     if not configs:
@@ -114,9 +153,13 @@ def get_ai_providers() -> list[AiProviderConfig]:
         return _env_defaults()
 
 
-def get_active_provider() -> AiProviderConfig | None:
-    """Return the default/active provider, falling back to env."""
+def get_active_provider(provider_id: str = "") -> AiProviderConfig | None:
+    """Return a specific provider by config_id, or the default/active provider."""
     providers = get_ai_providers()
+    if provider_id:
+        for p in providers:
+            if p.config_id == provider_id:
+                return p
     for p in providers:
         if p.is_default:
             return p
@@ -125,11 +168,16 @@ def get_active_provider() -> AiProviderConfig | None:
 
 def get_provider_api_key(config_id: str) -> str:
     """Fetch the raw API key for a provider (masked in list)."""
+    env_keys = {
+        "env_groq": settings.groq_api_key,
+        "env_openrouter": settings.openrouter_api_key,
+        "env_nvidia": settings.nvidia_api_key,
+        "env_gemini": settings.gemini_api_key,
+        "env_openai": settings.openai_api_key or "",
+    }
+    if config_id in env_keys:
+        return env_keys[config_id]
     if not service_role_is_configured():
-        if config_id == "env_groq":
-            return settings.groq_api_key
-        if config_id == "env_openai":
-            return settings.openai_api_key or ""
         return ""
     try:
         rows = _rest_request("GET", "ai_providers", query=f"?select=api_key&id=eq.{config_id}&limit=1")

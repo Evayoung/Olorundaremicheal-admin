@@ -35,14 +35,30 @@ class Settings:
     supabase_schema_path: str = "app/infrastructure/sql/001_initial_schema.sql"
     use_cdn: bool = bool(os.getenv("VERCEL"))
     port: int = int(os.getenv("PORT", "5064"))
-    # Email notifications (Resend API — optional)
+    # Email notifications (Resend API & SMTP — optional)
     resend_api_key: str = os.getenv("RESEND_API_KEY", "")
     admin_notify_email: str = os.getenv("ADMIN_NOTIFY_EMAIL", "") or os.getenv("NEO_ADMIN_LOGIN_EMAIL", "")
     email_from: str = os.getenv("EMAIL_FROM", "noreply@neoportfolio.dev")
     email_enabled: bool = bool(os.getenv("RESEND_API_KEY", ""))
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = int(os.getenv("SMTP_PORT", "587") or "587")
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from_email: str = os.getenv("SMTP_FROM_EMAIL", "") or os.getenv("SMTP_USER", "")
+    smtp_from_name: str = os.getenv("SMTP_FROM_NAME", "Olorundare Micheal")
+    smtp_tls: bool = os.getenv("SMTP_TLS", "True").strip().lower() in {"1", "true", "yes", "on"}
+    smtp_ssl: bool = os.getenv("SMTP_SSL", "False").strip().lower() in {"1", "true", "yes", "on"}
+    smtp_enabled: bool = bool(os.getenv("SMTP_HOST", "") and os.getenv("SMTP_USER", "") and os.getenv("SMTP_PASSWORD", ""))
+    # Free-tier & commercial AI providers
     groq_api_key: str = os.getenv("GROQ_API_KEY", "")
     groq_model: str = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
     groq_enabled: bool = bool(os.getenv("GROQ_API_KEY", ""))
+    openrouter_api_key: str = os.getenv("OPENROUTER_API_KEY", "")
+    openrouter_model: str = os.getenv("OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
+    nvidia_api_key: str = os.getenv("NVIDIA_API_KEY", "")
+    nvidia_model: str = os.getenv("NVIDIA_MODEL", "meta/llama-3.3-70b-instruct")
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
     openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4o")
 
