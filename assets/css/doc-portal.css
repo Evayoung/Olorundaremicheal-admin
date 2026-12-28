@@ -73,11 +73,8 @@
 /* Logo mark — light doc variant */
 .doc-logo {
   display: inline-flex;
-  gap: 0.3rem;
-  padding: 0.3rem;
-  border-radius: 0.85rem;
-  border: 1px solid rgba(70, 200, 238, 0.3);
-  background: rgba(255, 255, 255, 0.04);
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 

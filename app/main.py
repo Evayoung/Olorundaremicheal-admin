@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fasthtml.common import Beforeware, FastHTML, Link, Redirect, Script, serve
-from starlette.responses import Response
+from starlette.responses import FileResponse, Response
 from faststrap import add_bootstrap, add_pwa, mount_assets
 
 try:
@@ -41,7 +41,7 @@ def _require_admin_login(req, session):
 
 JS_VERSION = "20261212a"
 
-_ADMIN_SERVICE_WORKER = f'''const CACHE_NAME = "neo-admin-static-v7";
+_ADMIN_SERVICE_WORKER = f'''const CACHE_NAME = "neo-admin-static-v8";
 const OFFLINE_URL = "/offline";
 const STATIC_URLS = [
   "/assets/css/custom.css",
@@ -52,8 +52,10 @@ const STATIC_URLS = [
   "/assets/js/modules/deal_sections.js?v={JS_VERSION}",
   "/assets/js/modules/toasts.js?v={JS_VERSION}",
   "/assets/js/admin.js?v={JS_VERSION}",
+  "/assets/logo-mo.svg",
   "/assets/icon-192.png",
   "/assets/icon-512.png",
+  "/assets/og-share-card.png",
   OFFLINE_URL,
 ];
 
@@ -167,6 +169,11 @@ def secrets_compare(left: str, right: str) -> bool:
 
 app.before.append(Beforeware(_guard_admin_mutation_origin, skip=[r"/login", r"/documents/.*", r"/project-feedback/.*"]))
 
+@app.get("/favicon.ico")
+def admin_favicon():
+    return FileResponse(BASE_DIR / "assets" / "favicon.ico", media_type="image/x-icon")
+
+
 @app.get("/sw.js")
 def admin_service_worker():
     return Response(_ADMIN_SERVICE_WORKER, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
@@ -182,7 +189,7 @@ add_pwa(
     icon_path="/assets/icon-512.png",
     service_worker=False,
     cache_name="neo-admin-shell",
-    cache_version="v4",
+    cache_version="v5",
     pre_cache_urls=[
         "/assets/css/custom.css",
         f"/assets/js/modules/utilities.js?v={JS_VERSION}",
@@ -192,8 +199,10 @@ add_pwa(
         f"/assets/js/modules/deal_sections.js?v={JS_VERSION}",
         f"/assets/js/modules/toasts.js?v={JS_VERSION}",
         f"/assets/js/admin.js?v={JS_VERSION}",
+        "/assets/logo-mo.svg",
         "/assets/icon-192.png",
         "/assets/icon-512.png",
+        "/assets/og-share-card.png",
     ],
 )
 app.hdrs = list(app.hdrs) + [_ADMIN_SW_REGISTRATION]
@@ -203,6 +212,9 @@ if not settings.use_cdn:
     mount_assets(app, str(BASE_DIR / "assets"), url_path="/assets")
 
 app.hdrs = app.hdrs + [
+    Link(rel="icon", type="image/svg+xml", href="/assets/logo-mo.svg"),
+    Link(rel="icon", type="image/x-icon", href="/assets/favicon.ico"),
+    Link(rel="apple-touch-icon", href="/assets/icon-192.png"),
     Link(rel="preconnect", href="https://fonts.googleapis.com"),
     Link(rel="preconnect", href="https://fonts.gstatic.com", crossorigin="anonymous"),
     Link(

@@ -7,7 +7,7 @@ import json
 from datetime import date, datetime
 
 from fasthtml.common import (
-    A, Button, Div, Form, H1, H2, H3, Input, Label, P, Script, Span, Strong,
+    A, Button, Div, Form, H1, H2, H3, Img, Input, Label, P, Script, Span, Strong,
     Table, Tbody, Td, Textarea, Tfoot, Th, Thead, Tr,
 )
 from faststrap import Col, Icon, Markdown, Modal, Row, SEO
@@ -76,15 +76,15 @@ def _response_action_cls(action: str) -> str:
 
 # ── Logo mark (light doc variant) ────────────────────────────────────────────
 
-def _doc_logo_mark(profile) -> Span:
-    name = (getattr(profile, "site_name", "") or "").replace(" Portfolio", "").strip()
-    if not name:
-        name = getattr(profile, "full_name", "") or "NA"
-    words = [w for w in name.replace("-", " ").split() if w]
-    # Use only first initial for a cleaner, more compact brand mark
-    f = (words[0][0].upper()) if words else "N"
+def _doc_logo_mark(profile=None) -> Span:
     return Span(
-        Span(f, cls="doc-logo-letter"),
+        Img(
+            src="/assets/logo-mo.svg",
+            alt="MO",
+            width="34",
+            height="34",
+            style="width:34px;height:34px;display:block;border-radius:9px;",
+        ),
         cls="doc-logo",
     )
 
@@ -1322,6 +1322,8 @@ def document_portal_page(*, token: str, message: str = "", tone: str = "info") -
             title=f"{document.title} — {_doc_type_label(document.kind)}",
             description=deal.summary,
             url=f"{settings.base_url}/documents/{token}",
+            image=f"{settings.base_url}/assets/og-share-card.png",
+            image_alt="Olorundare Micheal — Client Portal & Workspace",
         ),
         _doc_stylesheet_link(),
         ModernToastStack(placement=ToastPlacement(position="top-right"), gap=2, id="toast-container"),

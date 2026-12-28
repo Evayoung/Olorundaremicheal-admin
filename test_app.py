@@ -63,7 +63,7 @@ def test_login_page_renders() -> None:
 
 def test_admin_service_worker_keeps_page_responses_network_only() -> None:
     worker = client.get("/sw.js").text
-    assert "neo-admin-static-v7" in worker
+    assert "neo-admin-static-v8" in worker
     assert "request.mode === \"navigate\"" in worker
     assert "caches.match(OFFLINE_URL)" in worker
     assert "if (url.pathname.startsWith(\"/assets/\"))" in worker
@@ -1173,7 +1173,7 @@ def test_pwa_assets_are_exposed() -> None:
 
     assert worker.status_code == 200
     assert "CACHE_NAME" in worker.text
-    assert "neo-admin-static-v7" in worker.text
+    assert "neo-admin-static-v8" in worker.text
     assert '"/offline"' in worker.text
 
 

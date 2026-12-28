@@ -9,6 +9,7 @@ from app.config import settings
 from app.infrastructure.deal_repository import list_deals
 from app.infrastructure.project_feedback_repository import list_project_feedback
 from app.infrastructure.settings_repository import get_site_profile
+from app.presentation.pages.public_documents import _doc_logo_mark
 from app.presentation.shell import page_frame
 
 
@@ -89,10 +90,20 @@ def _client_feedback_page(token: str, *, message: str = "", submitted: bool = Fa
     if message:
         rows.append(P(message, cls="project-feedback-alert"))
     return (
-        *SEO(robots="noindex, nofollow", title=f"Project Feedback | {getattr(profile, 'site_name', settings.app_name)}", description="Share private project feedback."),
+        *SEO(
+            robots="noindex, nofollow",
+            title=f"Project Feedback | {getattr(profile, 'site_name', settings.app_name)}",
+            description="Share private project feedback.",
+            url=f"{settings.base_url}/project-feedback/{token}",
+            image=f"{settings.base_url}/assets/og-share-card.png",
+            image_alt="Olorundare Micheal — Project Feedback",
+        ),
         Link(rel="stylesheet", href="/assets/css/doc-portal.css?v=20261014-feedback"),
         Div(
-            Div(Span(getattr(profile, "site_name", settings.owner_name), cls="project-feedback-brand"), cls="project-feedback-brandbar"),
+            Div(
+                Div(_doc_logo_mark(profile), Span(getattr(profile, "site_name", settings.owner_name), cls="project-feedback-brand"), style="display:flex;align-items:center;gap:0.65rem;"),
+                cls="project-feedback-brandbar",
+            ),
             Div(*rows, *content, cls="project-feedback-card"),
             cls="project-feedback-shell",
         ),

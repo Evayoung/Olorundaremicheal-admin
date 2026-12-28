@@ -242,11 +242,9 @@
 
 .admin-logo {
   display: inline-flex;
-  gap: 0.35rem;
-  padding: 0.35rem;
-  border-radius: 6px;
-  border: 1px solid rgba(45, 184, 232, 0.24);
-  background: rgba(255, 255, 255, 0.02);
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .admin-logo-letter {

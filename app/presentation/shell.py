@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time as _time
 
-from fasthtml.common import A, Aside, Button, Div, Footer, Li, Main, Meta, Nav, P, Small, Span, Ul
+from fasthtml.common import A, Aside, Button, Div, Footer, Img, Li, Main, Meta, Nav, P, Small, Span, Ul
 from faststrap import BottomNav, BottomNavItem, Container, Drawer, Icon, Modal, PageHeader, SidebarNavbar, SidebarNavItem, Spinner
 from faststrap.components.feedback.confirm import ConfirmDialog
 from faststrap.components.feedback.modern_toast import ModernToastStack, ToastPlacement
@@ -98,11 +98,14 @@ def _brand_initials(profile) -> tuple[str, str]:
 
 
 def admin_logo(profile=None) -> Span:
-    profile = profile or brand_profile()
-    first_letter, second_letter = _brand_initials(profile)
     return Span(
-        Span(first_letter, cls="admin-logo-letter"),
-        Span(second_letter, cls="admin-logo-letter admin-logo-letter-alt"),
+        Img(
+            src="/assets/logo-mo.svg",
+            alt="MO",
+            width="36",
+            height="36",
+            style="width:36px;height:36px;display:block;border-radius:10px;",
+        ),
         cls="admin-logo",
     )
 

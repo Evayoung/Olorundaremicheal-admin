@@ -730,7 +730,14 @@ def public_discovery_page(token: str, *, message: str = "", values: dict[str, ob
     status_pill_label = "Submitted" if submitted else ("Unavailable" if state in {"expired", "closed", "invalid"} else "Awaiting Response")
 
     return (
-        *SEO(robots="noindex, nofollow", title=f"Project Discovery | {site_name}", description="A private project brief."),
+        *SEO(
+            robots="noindex, nofollow",
+            title=f"Project Discovery | {site_name}",
+            description="A private project brief.",
+            url=f"{settings.base_url}/discovery/{token}",
+            image=f"{settings.base_url}/assets/og-share-card.png",
+            image_alt="Olorundare Micheal — Project Discovery Brief",
+        ),
         Link(rel="stylesheet", href="/assets/css/doc-portal.css?v=20261203h"),
         Link(rel="stylesheet", href="/assets/css/discovery.css?v=20261203h"),
         Meta(name="referrer", content="no-referrer"),
