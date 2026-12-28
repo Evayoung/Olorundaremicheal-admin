@@ -7,7 +7,7 @@ import json
 from datetime import date, datetime
 
 from fasthtml.common import (
-    A, Button, Div, Form, H1, H2, H3, Img, Input, Label, P, Script, Span, Strong,
+    A, Button, Div, Form, H1, H2, H3, Img, Input, Label, Meta, P, Script, Span, Strong,
     Table, Tbody, Td, Textarea, Tfoot, Th, Thead, Tr,
 )
 from faststrap import Col, Icon, Markdown, Modal, Row, SEO
@@ -1322,9 +1322,12 @@ def document_portal_page(*, token: str, message: str = "", tone: str = "info") -
             title=f"{document.title} — {_doc_type_label(document.kind)}",
             description=deal.summary,
             url=f"{settings.base_url}/documents/{token}",
-            image=f"{settings.base_url}/assets/og-share-card.png",
+            image=f"{settings.base_url}/assets/og-share-card.png?v=20261228",
             image_alt="Olorundare Micheal — Client Portal & Workspace",
         ),
+        Meta(property="og:image:width", content="1200"),
+        Meta(property="og:image:height", content="630"),
+        Meta(property="og:image:type", content="image/png"),
         _doc_stylesheet_link(),
         ModernToastStack(placement=ToastPlacement(position="top-right"), gap=2, id="toast-container"),
         Script(src="/assets/js/modules/toasts.js?v=20261204a", defer=True),

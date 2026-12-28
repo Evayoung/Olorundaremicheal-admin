@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fasthtml.common import A, Div, Form, H1, H2, H3, Label, Link, P, Span, Strong, Textarea
+from fasthtml.common import A, Div, Form, H1, H2, H3, Label, Link, Meta, P, Span, Strong, Textarea
 from faststrap import Badge, Button, Card, EmptyState, Icon, Input, SEO, Select
 
 from app.config import settings
@@ -95,9 +95,12 @@ def _client_feedback_page(token: str, *, message: str = "", submitted: bool = Fa
             title=f"Project Feedback | {getattr(profile, 'site_name', settings.app_name)}",
             description="Share private project feedback.",
             url=f"{settings.base_url}/project-feedback/{token}",
-            image=f"{settings.base_url}/assets/og-share-card.png",
+            image=f"{settings.base_url}/assets/og-share-card.png?v=20261228",
             image_alt="Olorundare Micheal — Project Feedback",
         ),
+        Meta(property="og:image:width", content="1200"),
+        Meta(property="og:image:height", content="630"),
+        Meta(property="og:image:type", content="image/png"),
         Link(rel="stylesheet", href="/assets/css/doc-portal.css?v=20261014-feedback"),
         Div(
             Div(
