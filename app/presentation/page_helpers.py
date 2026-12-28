@@ -122,7 +122,7 @@ def overview_metric_card(item) -> Col:
             item.label,
             item.value,
             delta=item.delta,
-            delta_type=_TONE_TO_TREND.get(item.tone, "neutral"),
+            delta_type="neutral",
             cls=[Fx.base, Fx.slide_up, "admin-surface-card h-100 admin-overview-metric"],
         ),
         span=12,

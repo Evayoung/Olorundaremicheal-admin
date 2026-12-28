@@ -1415,7 +1415,26 @@
   }
 
   .admin-panel-stack {
-    padding: var(--admin-pad-card);
+    padding: 0.9rem;
+  }
+
+  /* Prevent nested Faststrap cards from squeezing mobile content below 305px */
+  .admin-panel-stack .card .card-body,
+  .cv-preview-workspace .card .card-body {
+    padding: 0.75rem;
+  }
+
+  .admin-panel-stack .admin-surface-card .admin-panel-stack,
+  .cv-preview-canvas {
+    padding: 0.75rem;
+  }
+
+  .admin-media-card-body {
+    padding: 0.75rem;
+  }
+
+  .discovery-mobile-card {
+    padding: 0.75rem;
   }
 
   /* Detail / form blocks keep their borders and surface on mobile —
@@ -1462,6 +1481,11 @@
   .admin-form-section,
   .admin-panel-stack {
     padding: 0.75rem;
+  }
+
+  .admin-panel-stack .card .card-body,
+  .cv-preview-workspace .card .card-body {
+    padding: 0.65rem;
   }
 }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 import json
+import re
 
 from fasthtml.common import A, Div, Form, H1, H2, H3, Label, Link, Meta, P, Script, Small, Span, Strong
 from faststrap import Accordion, AccordionItem, Alert, Badge, Button, Card, Col, DataTable, EmptyState, Fx, Icon, Input, Markdown, Row, SEO, Select, TabPane, Tabs
@@ -546,7 +547,8 @@ def _group_public_questions(questions: list[dict]) -> list[tuple[str, list[tuple
 
 def _render_public_question(question: dict, value, *, number: int = 1):
     qid = str(question.get("id") or "")
-    label = f"{number}. {str(question.get('label') or 'Question')}"
+    raw_label = re.sub(r"^\d+\.\s*", "", str(question.get("label") or "Question").strip())
+    label = f"{number}. {raw_label or 'Question'}"
     kind = str(question.get("type") or "long_text")
     required = bool(question.get("required"))
     help_text = str(question.get("help") or "")
@@ -736,13 +738,13 @@ def public_discovery_page(token: str, *, message: str = "", values: dict[str, ob
             description="A private project brief.",
             url=f"{settings.base_url}/discovery/{token}",
             image=f"{settings.base_url}/assets/og-share-card.png?v=20261228",
-            image_alt="Olorundare Micheal — Project Discovery Brief",
         ),
+        Meta(property="og:image:alt", content="Olorundare Micheal — Project Discovery Brief"),
         Meta(property="og:image:width", content="1200"),
         Meta(property="og:image:height", content="630"),
         Meta(property="og:image:type", content="image/png"),
         Link(rel="stylesheet", href="/assets/css/doc-portal.css?v=20261203h"),
-        Link(rel="stylesheet", href="/assets/css/discovery.css?v=20261203h"),
+        Link(rel="stylesheet", href="/assets/css/discovery.css?v=20261228a"),
         Meta(name="referrer", content="no-referrer"),
         Div(
             Div(

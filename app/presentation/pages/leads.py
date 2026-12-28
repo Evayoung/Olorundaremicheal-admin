@@ -214,10 +214,10 @@ def leads_workspace_page(*, status: str = "all", source: str = "all", search: st
         due_groups["Overdue" if day < current_day else "Today" if day == current_day else "Upcoming"].append(due_lead)
 
     kpis = Row(
-        Col(StatCard("Evidence Checks", str(weekly_counts["reviewed"]), icon="journal-check"), span=12, md=6, lg=3),
-        Col(StatCard("Outreach Sent", str(weekly_counts["contacted"]), icon="send-check", variant="primary"), span=12, md=6, lg=3),
-        Col(StatCard("Replies", str(weekly_counts["replies"]), icon="chat-dots", variant="success"), span=12, md=6, lg=3),
-        Col(StatCard("Qualified Conversations", str(weekly_counts["qualified"]), icon="person-check", variant="success"), span=12, md=6, lg=3),
+        Col(StatCard("Evidence Checks", str(weekly_counts["reviewed"]), icon=Icon("journal-check"), icon_bg="bg-info bg-opacity-10 text-info", cls="admin-surface-card h-100"), span=12, md=6, lg=3),
+        Col(StatCard("Outreach Sent", str(weekly_counts["contacted"]), icon=Icon("send-check"), icon_bg="bg-primary bg-opacity-10 text-primary", cls="admin-surface-card h-100"), span=12, md=6, lg=3),
+        Col(StatCard("Replies", str(weekly_counts["replies"]), icon=Icon("chat-dots"), icon_bg="bg-success bg-opacity-10 text-success", cls="admin-surface-card h-100"), span=12, md=6, lg=3),
+        Col(StatCard("Qualified Conversations", str(weekly_counts["qualified"]), icon=Icon("person-check"), icon_bg="bg-success bg-opacity-10 text-success", cls="admin-surface-card h-100"), span=12, md=6, lg=3),
         cls="g-3 mb-4 admin-lead-kpis",
     )
 

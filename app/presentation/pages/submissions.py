@@ -423,13 +423,10 @@ def submissions_workspace_page(*, kind: str = "all", status: str = "all", search
             url=f"{settings.base_url}/submissions",
         ),
         *page_frame(
-            SectionWrap(
-                "Submissions Workspace",
-                Row(
-                    Col(list_panel, span=12, lg=5),
-                    Col(detail_panel, span=12, lg=7),
-                    cls="g-4 admin-submissions-workspace",
-                ),
+            Row(
+                Col(list_panel, span=12, lg=5),
+                Col(detail_panel, span=12, lg=7),
+                cls="g-4 admin-submissions-workspace",
             ),
             convert_modal if convert_modal else "",
             *delete_modals,

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from html import escape
 from pathlib import Path
+import re
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -212,7 +213,7 @@ def build_discovery_pdf(item: dict) -> Path:
         story.append(_section_banner(_esc(section_title), styles))
         story.append(Spacer(1, 6))
         for number, question in section_items:
-            q_label = str(question.get("label") or "Question")
+            q_label = re.sub(r"^\d+\.\s*", "", str(question.get("label") or "Question").strip()) or "Question"
             q_help = str(question.get("help") or "").strip()
             q_type = str(question.get("type") or "long_text")
             options = question.get("options") or []
